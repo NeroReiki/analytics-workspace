@@ -1,0 +1,33 @@
+# Source data and generated outputs
+/Data/
+/Output/
+
+# React dependencies and build output
+node_modules/
+dist/
+.vite/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# R session and local configuration files
+.Rhistory
+.RData
+.Ruserdata
+.Renviron
+.Rproj.user/
+
+# Local R package libraries
+renv/library/
+renv/staging/
+
+# Logs and temporary files
+*.log
+~$*
+*.tmp
+
+# Operating system files
+.DS_Store
+Thumbs.db
