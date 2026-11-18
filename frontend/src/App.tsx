@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
+import './Studio.css'
+import QualityCentre from './QualityCentre'
 import DashboardBuilder from './DashboardBuilder'
 import AdvancedAnalysis from './AdvancedAnalysis'
 
@@ -16,17 +18,17 @@ type Analysis = { status: string; selected_sheet: string; available_sheets: stri
 type Preview = { status: string; selected_sheet: string; available_sheets: string[]; summary: { total_rows: number; total_columns: number; missing_cells: number; duplicate_rows: number }; columns: ColumnProfile[]; preview: Row[] }
 type PageResult = { status: string; selected_sheet: string; columns: string[]; rows: Row[]; total_rows: number; matching_rows: number; page: number; page_size: number; total_pages: number }
 type SheetResponse = { status: string; worksheets: string[] | string; total_sheets: number }
-type Tab = 'overview' | 'statistics' | 'quality' | 'duplicates' | 'explorer' | 'dashboard' | 'advanced'
+type Tab = 'overview' | 'statistics' | 'quality' | 'duplicates' | 'explorer' | 'dashboard' | 'advanced' | 'import'
 type DuplicatesResult = { status: string; selected_sheet: string; columns: string[]; rows: Row[]; total_rows: number; duplicate_groups: number; duplicate_rows: number; extra_duplicate_rows: number; matching_rows: number; page: number; page_size: number; total_pages: number }
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024
 const PAGE_SIZES = [25, 50, 100, 500]
 const API_BASE = '/api'
 const tabLabels: { key: Tab; label: string; icon: string }[] = [
+  { key: 'import', label: 'Import data', icon: '⇧' },
   { key: 'overview', label: 'Overview', icon: '◫' },
   { key: 'statistics', label: 'Statistics', icon: '∑' },
-  { key: 'quality', label: 'Data quality', icon: '◇' },
-  { key: 'duplicates', label: 'Duplicates', icon: '⧉' },
+  { key: 'quality', label: 'Data cleaning', icon: '◇' },
   { key: 'explorer', label: 'Data preview', icon: '▦' },
   { key: 'dashboard', label: 'Dashboard Builder', icon: '▤' },
   { key: 'advanced', label: 'Advanced analysis', icon: '⌁' },
@@ -151,7 +153,7 @@ export default function App() {
   const [selectedSheet, setSelectedSheet] = useState('')
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
-  const [activeTab, setActiveTab] = useState<Tab>('overview')
+  const [activeTab, setActiveTab] = useState<Tab>('import')
   const [loadingSheets, setLoadingSheets] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
   const [error, setError] = useState('')
@@ -191,7 +193,7 @@ export default function App() {
     latestRequest.current += 1
     setDuplicates(null); setDuplicatePage(1); setDuplicatePageSize(50); setDuplicateSearch(''); setDuplicateError(''); setLoadingDuplicates(false)
     setSheets([]); setSelectedSheet(''); setAnalysis(null); setPreview(null)
-    setError(''); setSearch(''); setPage(1); setPageSize(50); setSortBy(''); setSortDir('asc'); setFilterColumn(''); setFilterValue(''); setPageResult(null); setRowsError(''); setLoadingRows(false); setActiveTab('overview')
+    setError(''); setSearch(''); setPage(1); setPageSize(50); setSortBy(''); setSortDir('asc'); setFilterColumn(''); setFilterValue(''); setPageResult(null); setRowsError(''); setLoadingRows(false); setActiveTab('import')
     setLoadingSheets(false); setAnalyzing(false)
   }
 
@@ -199,7 +201,7 @@ export default function App() {
     resetForNewFile()
     setFile(null)
     if (!next) return
-    if (!/\.xlsx?$/i.test(next.name)) { setError('Choose a .xlsx or .xls workbook.'); return }
+    if (!/\.(xlsx|xls|xlsm|csv|tsv)$/i.test(next.name)) { setError('Choose an XLSX, XLS, XLSM, CSV or TSV file.'); return }
     if (next.size === 0) { setError('This file is empty.'); return }
     if (next.size > MAX_FILE_BYTES) { setError('The maximum upload size is 20 MB.'); return }
     setFile(next)
@@ -214,7 +216,7 @@ export default function App() {
       setSelectedSheet((result.worksheets as string[])[0])
     } catch (err) {
       if (token !== latestRequest.current) return
-      setError(err instanceof Error ? err.message : 'Could not read the Excel workbook.')
+      setError(err instanceof Error ? err.message : 'Could not read the dataset.')
     } finally {
       if (token === latestRequest.current) setLoadingSheets(false)
     }
@@ -229,7 +231,7 @@ export default function App() {
     latestRequest.current += 1
     setDuplicates(null); setDuplicatePage(1); setDuplicatePageSize(50); setDuplicateSearch(''); setDuplicateError(''); setLoadingDuplicates(false)
     setSelectedSheet(name); setAnalysis(null); setPreview(null)
-    setError(''); setSearch(''); setPage(1); setPageSize(50); setSortBy(''); setSortDir('asc'); setFilterColumn(''); setFilterValue(''); setPageResult(null); setRowsError(''); setLoadingRows(false); setActiveTab('overview'); setAnalyzing(false)
+    setError(''); setSearch(''); setPage(1); setPageSize(50); setSortBy(''); setSortDir('asc'); setFilterColumn(''); setFilterValue(''); setPageResult(null); setRowsError(''); setLoadingRows(false); setActiveTab('import'); setAnalyzing(false)
   }
 
   async function analyzeFile() {
@@ -334,22 +336,34 @@ export default function App() {
     { label: 'Duplicate rows', value: num(analysis.overview.duplicate_rows, 0), detail: 'Identical rows detected' },
   ] : []
 
+  const [legacyDashboard, setLegacyDashboard] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+  const navigation = tabLabels.filter(t => t.key !== 'dashboard' || legacyDashboard)
   return (
+    <div className={`studio-shell ${collapsed ? 'studio-collapsed' : ''}`}>
+      <aside className="studio-sidebar">
+        <div className="studio-brand"><span className="studio-logo">Σ</span><div><strong>Stat Studio</strong><small>ANALYTICS WORKSPACE</small></div></div>
+        <button type="button" className="studio-toggle" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(v => !v)}>{collapsed ? '»' : '« Collapse sidebar'}</button><div className="studio-nav-caption">WORKSPACE</div>
+        <nav aria-label="Workspace">{navigation.map(tab => <button key={tab.key} type="button" disabled={tab.key !== 'import' && !hasResults} title={tab.label} aria-label={tab.label} className={(activeTab === tab.key || (activeTab === 'duplicates' && tab.key === 'quality')) ? 'selected' : ''} aria-current={activeTab === tab.key ? 'page' : undefined} onClick={() => {setActiveTab(tab.key);setPage(1)}}><span aria-hidden="true">{tab.icon}</span><span className="studio-nav-text">{tab.label}</span></button>)}</nav>
+        <div className="studio-project"><small>ACTIVE DATASET</small><strong>{file?.name ?? 'No dataset loaded'}</strong><span>{selectedSheet || 'Choose a workbook'}</span></div>
+        <label className="studio-legacy"><input type="checkbox" checked={legacyDashboard} onChange={e => {setLegacyDashboard(e.target.checked);if (!e.target.checked && activeTab === 'dashboard') setActiveTab('overview')}}/> Show legacy dashboard</label>
+        <small className="studio-version">Phase 3 · Local workspace</small>
+      </aside>
     <main className={`workspace analytics-app ${activeTab === 'dashboard' && hasResults ? 'builder-focus-mode' : ''}`}>
       {!(activeTab === 'dashboard' && hasResults) && <header className="page-header analytics-header">
         <div className="app-kicker"><span className="pulse-dot"/> DATA ANALYTICS PLATFORM <span className="kicker-separator">/</span> WORKSPACE</div>
         <h1>From workbook <span>to insight.</span></h1>
-        <p className="muted">One workspace for any supported Excel workbook. Explore dataset structure, descriptive statistics and data quality.</p>
+        <p className="muted">One workspace for Excel and delimited text datasets. Explore dataset structure, descriptive statistics and data quality.</p>
       </header>}
 
-      {!(activeTab === 'dashboard' && hasResults) && <section className="panel upload-panel analytics-upload" aria-label="Upload Excel dataset">
+      {activeTab === 'import' && <section className="panel upload-panel analytics-upload" aria-label="Upload Excel dataset">
         <div className="section-heading"><span className="section-index">01</span><div><h2>Choose your dataset</h2><p className="muted">Upload a workbook and select a worksheet. Your source file is not modified.</p></div></div>
         <div className="upload-grid">
           <div className="upload-drop" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (!loadingSheets && !analyzing) void chooseFile(event.dataTransfer.files[0] ?? null) }}>
             <div className="upload-mark">⇧</div>
-            <strong>{file ? file.name : 'Drop your Excel workbook here'}</strong>
-            <span>{file ? `${num(file.size / 1024, 1)} KB · Ready to profile` : 'Excel .xlsx or .xls · Maximum 20 MB'}</span>
-            <input ref={inputRef} id="workbook" type="file" accept=".xlsx,.xls" className="visually-hidden" onChange={(event) => { void chooseFile(event.target.files?.[0] ?? null) }} />
+            <strong>{file ? file.name : 'Drop your dataset here'}</strong>
+            <span>{file ? `${num(file.size / 1024, 1)} KB · Ready to profile` : 'XLSX · XLS · XLSM · CSV · TSV · Maximum 20 MB'}</span>
+            <input ref={inputRef} id="workbook" type="file" accept=".xlsx,.xls,.xlsm,.csv,.tsv" className="visually-hidden" onChange={(event) => { void chooseFile(event.target.files?.[0] ?? null) }} />
             <button className="secondary choose-button" type="button" disabled={loadingSheets || analyzing} onClick={() => { if (inputRef.current) inputRef.current.value = ''; inputRef.current?.click() }}>{file ? 'Change workbook' : 'Browse files'}</button>
           </div>
           <div className="dataset-controls">
@@ -367,7 +381,7 @@ export default function App() {
         {error && <div className="error" role="alert">{error}</div>}
       </section>}
 
-      {hasResults ? (
+      {hasResults && activeTab !== 'import' ? (
         <>
           {activeTab !== 'dashboard' && <section className="metrics analytics-metrics" aria-label="Dataset summary">
             {overviewMetrics.map((item) => <article className="panel metric-card" key={item.label}><span>{item.label}</span><strong>{item.value}</strong><small>{item.detail}</small></article>)}
@@ -385,9 +399,7 @@ export default function App() {
             ) : (
               <div className="result-heading"><div className="section-heading"><span className="section-index">02</span><div><h2>Explore your data</h2><p className="muted">{selectedSheet} <span className="dot-separator">·</span> {num(analysis.overview.total_rows, 0)} rows</p></div></div><span className="live-indicator">● Analysis ready</span></div>
             )}
-            <nav className="analytics-tabs" aria-label="Analytics views">
-              {tabLabels.map((tab) => <button key={tab.key} type="button" className={`analytics-tab ${activeTab === tab.key ? 'active' : ''}`} aria-current={activeTab === tab.key ? 'page' : undefined} onClick={() => { setActiveTab(tab.key); setPage(1) }}><span aria-hidden="true">{tab.icon}</span>{tab.label}</button>)}
-            </nav>
+
 
             {activeTab === 'overview' && <div className="content-layout">
               <div className="detail-card"><h3>Dataset structure</h3><p className="muted">Automatically identified field types</p><div className="type-grid">
@@ -413,9 +425,10 @@ export default function App() {
               {analysis.date_statistics.length > 0 && <><h3 className="subsection-heading">Date ranges</h3><div className="table-scroll"><table><thead><tr><th>Column</th><th>Earliest</th><th>Latest</th><th>Missing</th></tr></thead><tbody>{analysis.date_statistics.map((s) => <tr key={s.column}><td>{s.column}</td><td>{str(s.earliest)}</td><td>{str(s.latest)}</td><td>{num(s.missing, 0)}</td></tr>)}</tbody></table></div></>}
             </div>}
 
+            {activeTab === 'quality' && file && <QualityCentre file={file} sheet={selectedSheet} onDuplicates={() => setActiveTab('duplicates')} />}
             {activeTab === 'quality' && <div className="analytics-pane"><h3>Column quality report</h3><p className="muted">Missing values are not the same as reported numeric zero. This report describes missingness and distinct values; it does not verify source accuracy.</p><div className="table-scroll"><table><thead><tr><th>Column</th><th>Detected type</th><th>Missing</th><th>Unique values</th></tr></thead><tbody>{analysis.column_quality.map((c, index) => <tr key={`${c.column}-${index}`}><td className="first-cell">{c.column}</td><td><span className="type-pill">{yearColumns.includes(c.column ?? c.name ?? '') ? 'year' : c.type}</span></td><td>{num(c.missing, 0)}</td><td>{num(c.unique_values, 0)}</td></tr>)}</tbody></table></div></div>}
 
-            {activeTab === 'duplicates' && <div className="analytics-pane">
+            {activeTab === 'duplicates' && <div className="analytics-pane"><button className="secondary" onClick={() => setActiveTab('quality')}>← Back to Data Cleaning</button>
               <div className="chart-header">
                 <div><h3>Duplicate records</h3><p className="muted">Identical full rows are grouped together. Each unique repeated row is shown once, with its total number of occurrences. Nothing is deleted.</p></div>
                 <div className="field-select"><label htmlFor="duplicate-search">Search duplicate records</label><input id="duplicate-search" type="search" value={duplicateSearch} placeholder="Search all duplicate columns…" onChange={(event) => {setDuplicateSearch(event.target.value);setDuplicatePage(1)}}/></div>
@@ -461,8 +474,9 @@ export default function App() {
             </div>}
           </section>
         </>
-      ) : <section className="empty-intro"><span className="empty-icon">✧</span><h2>Your insights will appear here</h2><p>Upload an Excel workbook, choose a worksheet, and click <strong>Analyze worksheet</strong> to generate its profile.</p></section>}
+      ) : !hasResults ? <section className="empty-intro"><span className="empty-icon">✧</span><h2>Your insights will appear here</h2><p>Upload a dataset, choose a worksheet, and click <strong>Analyze worksheet</strong> to generate its profile.</p></section> : <section className="panel studio-ready"><h2>Dataset ready</h2><p>Open Data Overview to continue exploring your dataset.</p><button className="primary" onClick={() => setActiveTab('overview')}>Open overview</button></section>}
       {activeTab !== 'dashboard' && <footer className="workspace-footer">DATA ANALYTICS WORKSPACE <span>·</span> Powered by R &amp; React <span>·</span> Original source files remain unchanged</footer>}
     </main>
+    </div>
   )
 }

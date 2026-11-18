@@ -7,16 +7,14 @@
   upload <- req$body
   if (!is.raw(upload) || length(upload) == 0L) stop("No workbook was received.")
   if (length(upload) > MAX_UPLOAD_SIZE) stop("Workbook exceeds the configured upload limit.")
-  sig <- as.integer(head(upload, 8L))
-  xlsx <- length(sig) >= 4L && identical(sig[1:4], c(80L,75L,3L,4L))
-  xls <- length(sig) >= 8L && identical(sig[1:8], c(208L,207L,17L,224L,161L,177L,26L,225L))
-  if (!xlsx && !xls) stop("Unsupported Excel format.")
-  path <- tempfile(fileext = if (xlsx) ".xlsx" else ".xls")
+  format <- .studio_format(upload)
+  if (is.null(format)) stop("Unsupported dataset format.")
+  path <- tempfile(fileext = format)
   on.exit(unlink(path), add = TRUE)
   writeBin(upload, path)
-  sheets <- readxl::excel_sheets(path)
+  sheets <- .studio_sheets(path)
   if (!(sheet %in% sheets)) stop("Worksheet not found.")
-  as.data.frame(readxl::read_excel(path, sheet = sheet, .name_repair = "unique"), check.names = FALSE)
+  as.data.frame(.studio_read(path, sheet = sheet, .name_repair = "unique"), check.names = FALSE)
 }
 
 .analytics_stat <- function(x) if (length(x)) as.numeric(x) else NULL

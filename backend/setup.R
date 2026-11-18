@@ -8,7 +8,7 @@ user_lib <- path.expand(user_lib)
 dir.create(user_lib, recursive = TRUE, showWarnings = FALSE)
 if (file.access(user_lib, 2L) != 0L) stop("R library is not writable: ", user_lib)
 .libPaths(c(user_lib, .libPaths()))
-packages <- c("readxl", "dplyr", "tidyr", "writexl", "jsonlite", "plumber")
+packages <- c("readxl", "readr", "dplyr", "tidyr", "writexl", "jsonlite", "plumber")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) install.packages(missing, lib = user_lib, repos = "https://cloud.r-project.org")
 for (package in packages) {

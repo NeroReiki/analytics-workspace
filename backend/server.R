@@ -47,6 +47,8 @@ backend_dir <- if (length(script_arg)) {
 
 MAX_UPLOAD_SIZE <- 20 * 1024 * 1024
 
+source(file.path(backend_dir, "import.R"), local = TRUE, encoding = "UTF-8")
+
 api <- pr()
 
 # ============================================================
@@ -136,47 +138,21 @@ api <- pr_post(
     # Detect Excel file format from file signature
     # --------------------------------------------------------
 
-    signature <- as.integer(
-      head(upload, 8L)
-    )
-
-    is_xlsx <- (
-      length(signature) >= 4L &&
-      identical(
-        signature[1:4],
-        c(80L, 75L, 3L, 4L)
-      )
-    )
-
-    is_xls <- (
-      length(signature) >= 8L &&
-      identical(
-        signature[1:8],
-        c(
-          208L, 207L, 17L, 224L,
-          161L, 177L, 26L, 225L
-        )
-      )
-    )
-
-    if (!is_xlsx && !is_xls) {
+    format <- .studio_format(upload)
+    if (is.null(format)) {
 
       res$status <- 400L
 
       return(
         list(
           status = "error",
-          message = "Unsupported file format. Upload a valid .xlsx or .xls workbook."
+          message = "Unsupported dataset. Use XLSX, XLS, XLSM, CSV or TSV."
         )
       )
 
     }
 
-    extension <- if (is_xlsx) {
-      ".xlsx"
-    } else {
-      ".xls"
-    }
+    extension <- format
 
     # --------------------------------------------------------
     # Create temporary workbook
@@ -202,7 +178,7 @@ api <- pr_post(
         temp_file
       )
 
-      worksheets <- readxl::excel_sheets(
+      worksheets <- .studio_sheets(
         temp_file
       )
 
@@ -283,28 +259,13 @@ api <- pr_post(
     }
 
     # Detect Excel format
-    signature <- as.integer(head(upload, 8L))
-
-    is_xlsx <- (
-      length(signature) >= 4L &&
-      identical(signature[1:4], c(80L, 75L, 3L, 4L))
-    )
-
-    is_xls <- (
-      length(signature) >= 8L &&
-      identical(
-        signature[1:8],
-        c(208L, 207L, 17L, 224L,
-          161L, 177L, 26L, 225L)
-      )
-    )
-
-    if (!is_xlsx && !is_xls) {
+    format <- .studio_format(upload)
+    if (is.null(format)) {
       res$status <- 400L
-      return(list(error = "Invalid Excel file format."))
+      return(list(error = "Invalid dataset format."))
     }
 
-    ext <- if (is_xlsx) ".xlsx" else ".xls"
+    ext <- format
 
     temp_file <- tempfile(fileext = ext)
     on.exit(unlink(temp_file), add = TRUE)
@@ -314,7 +275,7 @@ api <- pr_post(
       writeBin(upload, temp_file)
 
       # Discover worksheets
-      available_sheets <- readxl::excel_sheets(temp_file)
+      available_sheets <- .studio_sheets(temp_file)
 
       if (length(available_sheets) == 0L) {
         stop("The workbook has no readable worksheets.")
@@ -335,7 +296,7 @@ api <- pr_post(
 
       # Read selected worksheet
       df <- as.data.frame(
-        readxl::read_excel(
+        .studio_read(
           temp_file,
           sheet = sheet,
           .name_repair = "unique"
@@ -477,28 +438,13 @@ api <- pr_post(
       return(list(error = "Maximum upload size is 20 MB."))
     }
 
-    signature <- as.integer(head(upload, 8L))
-
-    is_xlsx <- (
-      length(signature) >= 4L &&
-      identical(signature[1:4], c(80L, 75L, 3L, 4L))
-    )
-
-    is_xls <- (
-      length(signature) >= 8L &&
-      identical(
-        signature[1:8],
-        c(208L, 207L, 17L, 224L,
-          161L, 177L, 26L, 225L)
-      )
-    )
-
-    if (!is_xlsx && !is_xls) {
+    format <- .studio_format(upload)
+    if (is.null(format)) {
       res$status <- 400L
-      return(list(error = "Invalid Excel workbook."))
+      return(list(error = "Invalid dataset format."))
     }
 
-    extension <- if (is_xlsx) ".xlsx" else ".xls"
+    extension <- format
 
     temp_file <- tempfile(fileext = extension)
     on.exit(unlink(temp_file), add = TRUE)
@@ -511,7 +457,7 @@ api <- pr_post(
       # 2. SELECT WORKSHEET
       # ------------------------------------------------------
 
-      sheets <- readxl::excel_sheets(temp_file)
+      sheets <- .studio_sheets(temp_file)
 
       if (length(sheets) == 0L) {
         stop("No worksheets were found.")
@@ -530,7 +476,7 @@ api <- pr_post(
       }
 
       df <- as.data.frame(
-        readxl::read_excel(
+        .studio_read(
           temp_file,
           sheet = sheet,
           .name_repair = "unique"
@@ -857,15 +803,10 @@ api <- plumber::pr_post(
       res$status <- 413L
       return(list(error = "Maximum upload size is 20 MB."))
     }
-    signature <- as.integer(head(upload, 8L))
-    is_xlsx <- length(signature) >= 4L &&
-      identical(signature[1:4], c(80L, 75L, 3L, 4L))
-    is_xls <- length(signature) >= 8L &&
-      identical(signature[1:8], c(208L, 207L, 17L, 224L,
-                                 161L, 177L, 26L, 225L))
-    if (!is_xlsx && !is_xls) {
+    format <- .studio_format(upload)
+    if (is.null(format)) {
       res$status <- 400L
-      return(list(error = "Invalid Excel workbook format."))
+      return(list(error = "Invalid dataset format."))
     }
 
     page <- suppressWarnings(as.integer(page[1]))
@@ -890,13 +831,13 @@ api <- plumber::pr_post(
       return(list(error = "sort_dir must be asc or desc."))
     }
 
-    ext <- if (is_xlsx) ".xlsx" else ".xls"
+    ext <- format
     temp_file <- tempfile(fileext = ext)
     on.exit(unlink(temp_file), add = TRUE)
 
     tryCatch({
       writeBin(upload, temp_file)
-      available <- readxl::excel_sheets(temp_file)
+      available <- .studio_sheets(temp_file)
       if (!length(available)) stop("Workbook contains no worksheets.")
       if (is.null(sheet) || !length(sheet) || !nzchar(sheet[1])) {
         sheet <- available[1]
@@ -907,7 +848,7 @@ api <- plumber::pr_post(
         res$status <- 400L
         return(list(error = "Worksheet not found.", available_sheets = available))
       }
-      df <- as.data.frame(readxl::read_excel(
+      df <- as.data.frame(.studio_read(
         temp_file, sheet = sheet, .name_repair = "unique"
       ), check.names = FALSE)
       total_rows <- nrow(df)
@@ -997,14 +938,10 @@ api <- plumber::pr_post(
       res$status <- 413L
       return(list(error = "Maximum upload size is 20 MB."))
     }
-    signature <- as.integer(head(upload, 8L))
-    is_xlsx <- length(signature) >= 4L &&
-      identical(signature[1:4], c(80L, 75L, 3L, 4L))
-    is_xls <- length(signature) >= 8L &&
-      identical(signature[1:8], c(208L, 207L, 17L, 224L, 161L, 177L, 26L, 225L))
-    if (!is_xlsx && !is_xls) {
+    format <- .studio_format(upload)
+    if (is.null(format)) {
       res$status <- 400L
-      return(list(error = "Invalid Excel workbook format."))
+      return(list(error = "Invalid dataset format."))
     }
     page <- suppressWarnings(as.integer(page[1]))
     page_size <- suppressWarnings(as.integer(page_size[1]))
@@ -1019,13 +956,13 @@ api <- plumber::pr_post(
       return(list(error = "Search must be 200 characters or fewer."))
     }
 
-    ext <- if (is_xlsx) ".xlsx" else ".xls"
+    ext <- format
     tmp <- tempfile(fileext = ext)
     on.exit(unlink(tmp), add = TRUE)
 
     tryCatch({
       writeBin(upload, tmp)
-      sheets <- readxl::excel_sheets(tmp)
+      sheets <- .studio_sheets(tmp)
       if (!length(sheets)) stop("Workbook contains no worksheets.")
       if (is.null(sheet) || !length(sheet) || !nzchar(sheet[1])) {
         sheet <- sheets[1]
@@ -1036,7 +973,7 @@ api <- plumber::pr_post(
         res$status <- 400L
         return(list(error = "Worksheet not found.", available_sheets = sheets))
       }
-      df <- as.data.frame(readxl::read_excel(
+      df <- as.data.frame(.studio_read(
         tmp, sheet = sheet, .name_repair = "unique"
       ), check.names = FALSE)
       original_names <- names(df)
@@ -1136,13 +1073,13 @@ api <- plumber::pr_post(
   on.exit(unlink(temp), add = TRUE)
   writeBin(upload, temp)
   fingerprint <- unname(tools::md5sum(temp))
-  cache_key <- paste0(fingerprint, "::", sheet)
+  cache_key <- paste0(fingerprint, "::", ext, "::", sheet)
   if (exists(cache_key, envir = .chart_cache, inherits = FALSE)) {
     return(get(cache_key, envir = .chart_cache, inherits = FALSE))
   }
-  worksheets <- readxl::excel_sheets(temp)
+  worksheets <- .studio_sheets(temp)
   if (!(sheet %in% worksheets)) stop("Worksheet not found.")
-  frame <- as.data.frame(readxl::read_excel(temp, sheet = sheet, .name_repair = "unique"), check.names = FALSE)
+  frame <- as.data.frame(.studio_read(temp, sheet = sheet, .name_repair = "unique"), check.names = FALSE)
   assign(cache_key, frame, envir = .chart_cache)
   .chart_cache_order <<- c(.chart_cache_order, cache_key)
   if (length(.chart_cache_order) > 3L) {
@@ -1170,18 +1107,16 @@ api <- plumber::pr_post(api, "/excel/chart",
     if (length(upload) > MAX_UPLOAD_SIZE) {
       res$status <- 413L; return(list(error = "Workbook exceeds the 20 MB limit."))
     }
-    sig <- as.integer(head(upload, 8L))
-    is_xlsx <- length(sig) >= 4L && identical(sig[1:4], c(80L, 75L, 3L, 4L))
-    is_xls <- length(sig) >= 8L && identical(sig[1:8], c(208L,207L,17L,224L,161L,177L,26L,225L))
-    if (!is_xlsx && !is_xls) {
-      res$status <- 400L; return(list(error = "Invalid Excel workbook."))
+    format <- .studio_format(upload)
+    if (is.null(format)) {
+      res$status <- 400L; return(list(error = "Invalid dataset format."))
     }
     if (!(aggregation %in% c("count", "sum", "average", "median", "min", "max"))) {
       res$status <- 400L; return(list(error = "Invalid aggregation."))
     }
     tryCatch({
       if (!nzchar(sheet)) stop("Choose a worksheet.")
-      df <- .chart_read(upload, if (is_xlsx) ".xlsx" else ".xls", sheet)
+      df <- .chart_read(upload, format, sheet)
       fields <- names(df)
       if (nzchar(category) && !(category %in% fields)) stop("X-axis column not found.")
       if (nzchar(series) && !(series %in% fields)) stop("Legend/series column not found.")
@@ -1292,18 +1227,17 @@ api <- plumber::pr_post(api, "/excel/values", function(req, res, sheet = "", col
     res$status <- 400L
     return(list(error = "Invalid workbook."))
   }
-  sig <- as.integer(head(upload, 8L))
-  xlsx <- length(sig) >= 4L && identical(sig[1:4], c(80L,75L,3L,4L))
-  xls <- length(sig) >= 8L && identical(sig[1:8], c(208L,207L,17L,224L,161L,177L,26L,225L))
-  if (!xlsx && !xls) { res$status <- 400L; return(list(error = "Invalid Excel format.")) }
+  format <- .studio_format(upload)
+  if (is.null(format)) { res$status <- 400L; return(list(error = "Invalid dataset format.")) }
   tryCatch({
-    df <- .chart_read(upload, if (xlsx) ".xlsx" else ".xls", sheet)
+    df <- .chart_read(upload, format, sheet)
     if (!(column %in% names(df))) stop("Column not found.")
     values <- sort(unique(as.character(df[[column]])), na.last = NA)
     list(status = "ok", values = head(values[nzchar(values)], 250))
   }, error = function(e) { res$status <- 422L; list(error = conditionMessage(e)) })
 }, parsers = "octet", serializer = plumber::serializer_json(auto_unbox = TRUE))
 source(file.path(backend_dir, "analytics.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "quality.R"), local = TRUE, encoding = "UTF-8")
 
 
 
