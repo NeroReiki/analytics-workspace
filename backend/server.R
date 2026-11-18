@@ -1,11 +1,10 @@
 
 # ============================================================
-# DOMESTIC TOURISM ANALYTICS PLATFORM
+# DATA ANALYTICS WORKSPACE
 # R BACKEND API
 #
 # Features:
 # 1. API health check
-# 2. Existing DTS data profiling
 # 3. General Excel worksheet detection
 # 4. Excel file validation
 # ============================================================
@@ -27,7 +26,7 @@ script_arg <- grep(
   value = TRUE
 )
 
-project_folder <- if (length(script_arg)) {
+backend_dir <- if (length(script_arg)) {
 
   dirname(
     normalizePath(
@@ -41,19 +40,6 @@ project_folder <- if (length(script_arg)) {
   getwd()
 
 }
-
-# ============================================================
-# 2. LOAD EXISTING DTS PROFILING FUNCTION
-# ============================================================
-
-source(
-  file.path(
-    project_folder,
-    "03_profile_data.R"
-  ),
-  local = TRUE,
-  encoding = "UTF-8"
-)
 
 # ============================================================
 # 3. API SETTINGS
@@ -75,7 +61,7 @@ api <- pr_get(
 
     list(
       status = "ok",
-      message = "DTS R API is running",
+      message = "Analytics Workspace API is running",
       r_version = R.version.string
     )
 
@@ -83,137 +69,6 @@ api <- pr_get(
 
   serializer = serializer_json(
     auto_unbox = TRUE
-  )
-)
-
-# ============================================================
-# 5. EXISTING DOMESTIC TOURISM PROFILING
-#
-# IMPORTANT:
-# This endpoint is preserved for the DTS dashboard.
-# ============================================================
-
-api <- pr_post(
-  api,
-  "/profile",
-
-  function(req, res) {
-
-    upload <- req$body
-
-    if (
-      !is.raw(upload) ||
-      length(upload) == 0L
-    ) {
-
-      res$status <- 400L
-
-      return(
-        list(
-          error = "No workbook was received."
-        )
-      )
-
-    }
-
-    if (
-      length(upload) > MAX_UPLOAD_SIZE
-    ) {
-
-      res$status <- 413L
-
-      return(
-        list(
-          error = "The maximum upload size is 20 MB."
-        )
-      )
-
-    }
-
-    temp_file <- tempfile(
-      fileext = ".xlsx"
-    )
-
-    on.exit(
-      unlink(temp_file),
-      add = TRUE
-    )
-
-    tryCatch({
-
-      writeBin(
-        upload,
-        temp_file
-      )
-
-      # Existing profiling function
-      result <- profile_dts(
-        temp_file
-      )
-
-      list(
-
-        status = "ok",
-
-        totals = list(
-
-          records = sum(
-            result$Ringkasan$jumlah_rekod
-          ),
-
-          review = nrow(
-            result$Isu_Nilai
-          ),
-
-          duplicate_rows = nrow(
-            result$Pendua
-          )
-
-        ),
-
-        tables = list(
-
-          Summary =
-            result$Ringkasan,
-
-          Descriptive_statistics =
-            result$Statistik_Deskriptif,
-
-          Value_issues =
-            result$Isu_Nilai,
-
-          Duplicate_rows =
-            result$Pendua,
-
-          Source_checks =
-            result$Semakan_Sumber
-
-        )
-
-      )
-
-    }, error = function(e) {
-
-      res$status <- 422L
-
-      list(
-        error = paste(
-          "The workbook could not be profiled.",
-          conditionMessage(e)
-        )
-      )
-
-    })
-
-  },
-
-  parsers = "octet",
-
-  serializer = serializer_json(
-    auto_unbox = TRUE,
-    dataframe = "rows",
-    na = "null",
-    digits = 10
   )
 )
 
@@ -974,18 +829,17 @@ api <- pr_post(
 
 cat("\n")
 cat("============================================\n")
-cat(" DOMESTIC TOURISM ANALYTICS API\n")
+cat(" ANALYTICS WORKSPACE API\n")
 cat("============================================\n")
 cat(" Health Check      : GET  /health\n")
-cat(" DTS Profiling     : POST /profile\n")
 cat(" Excel Worksheets  : POST /excel/sheets\n")
 cat("============================================\n")
 cat(" Server: http://127.0.0.1:8000\n")
 cat("============================================\n\n")
 
 # ============================================================
-# PAGINATED EXCEL ROWS - add BEFORE pr_run(...) in 04_run_api.R
-# POST /excel/rows?sheet=DTS_Data&page=1&page_size=50
+# PAGINATED EXCEL ROWS - add BEFORE pr_run(...) in server.R
+# POST /excel/rows?sheet=Sheet1&page=1&page_size=50
 # Uses raw workbook bytes, consistent with other endpoints.
 # ============================================================
 api <- plumber::pr_post(
@@ -1366,7 +1220,7 @@ api <- plumber::pr_post(api, "/excel/chart",
           df <- df[if (mode == "exclude") !matched else matched, , drop = FALSE]
         }
       }
-      # DTS/unit safety: summing mixed units is invalid.
+      # Unit safety: summing mixed units is invalid.
       if (aggregation != "count" && "unit" %in% fields) {
         units <- unique(trimws(as.character(df[["unit"]])))
         units <- units[!is.na(units) & nzchar(units)]
@@ -1431,7 +1285,7 @@ api <- plumber::pr_post(api, "/excel/chart",
 
 
 # Optional filter-value lookup for Dashboard Builder V2.
-# Add ONCE after ADD_TO_04_run_api_CHART.R and before pr_run(...).
+# Register the filter-value endpoint before starting the server.
 api <- plumber::pr_post(api, "/excel/values", function(req, res, sheet = "", column = "") {
   upload <- req$body
   if (!is.raw(upload) || !length(upload) || length(upload) > MAX_UPLOAD_SIZE) {
@@ -1449,7 +1303,7 @@ api <- plumber::pr_post(api, "/excel/values", function(req, res, sheet = "", col
     list(status = "ok", values = head(values[nzchar(values)], 250))
   }, error = function(e) { res$status <- 422L; list(error = conditionMessage(e)) })
 }, parsers = "octet", serializer = plumber::serializer_json(auto_unbox = TRUE))
-source(file.path(project_folder, "analytics_addons.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "analytics.R"), local = TRUE, encoding = "UTF-8")
 
 
 

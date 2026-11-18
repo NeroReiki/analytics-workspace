@@ -339,7 +339,7 @@ export default function App() {
       {!(activeTab === 'dashboard' && hasResults) && <header className="page-header analytics-header">
         <div className="app-kicker"><span className="pulse-dot"/> DATA ANALYTICS PLATFORM <span className="kicker-separator">/</span> WORKSPACE</div>
         <h1>From workbook <span>to insight.</span></h1>
-        <p className="muted">One workspace for domestic tourism data and any other supported Excel workbook. Explore dataset structure, descriptive statistics and data quality.</p>
+        <p className="muted">One workspace for any supported Excel workbook. Explore dataset structure, descriptive statistics and data quality.</p>
       </header>}
 
       {!(activeTab === 'dashboard' && hasResults) && <section className="panel upload-panel analytics-upload" aria-label="Upload Excel dataset">

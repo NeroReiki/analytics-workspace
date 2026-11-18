@@ -1,6 +1,6 @@
-# OPTIONAL CONSOLIDATED ANALYTICS ENDPOINTS
+# ADVANCED ANALYTICS ENDPOINTS
 # Source this file ONCE, before pr_run(...), after api is defined.
-# Depends on plumber, readxl and MAX_UPLOAD_SIZE from 04_run_api.R.
+# Depends on plumber, readxl and MAX_UPLOAD_SIZE from server.R.
 # Does not modify any Excel workbook.
 
 .analytics_read_workbook <- function(req, sheet) {
