@@ -138,8 +138,8 @@ profile_dts <- function(file_path) {
       .groups = "drop"
     )
 
-  # Pendua ditentukan berdasarkan identiti pemerhatian,
-  # bukan semata-mata nilai yang sama.
+  # Duplicates based on observed identity,
+
   key_columns <- c(
     "negeri", "jadual", "tahun", "kumpulan",
     "kategori", "jenis_rekod", "jenis_pelawat",
@@ -205,7 +205,9 @@ profile_dts <- function(file_path) {
   )
 }
 
-# Lokasi projek mengikut lokasi fail skrip.
+# Run the Excel export only when this script is executed directly.
+if (sys.nframe() == 0L) {
+# Location of the project based on the file folder.
 args <- commandArgs(trailingOnly = FALSE)
 script_arg <- grep("^--file=", args, value = TRUE)
 
@@ -238,3 +240,5 @@ cat("Rows requiring value review:",
 cat("Rows with duplicate keys:",
     nrow(result$Pendua), "\n")
 cat("Saved:", output_file, "\n")
+
+}

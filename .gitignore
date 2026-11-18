@@ -31,3 +31,12 @@ renv/staging/
 # Operating system files
 .DS_Store
 Thumbs.db
+# Local backups and archives
+/Backups/
+*.zip
+
+# Excel datasets
+*.xlsx
+*.xls
+*.xlsm
+*.xlsb
