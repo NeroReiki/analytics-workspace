@@ -1,0 +1,70 @@
+.sr12-classification{border:1px solid #cbddda;border-radius:16px;margin:22px 0;background:var(--surface,transparent);overflow:hidden}.sr12-header{display:flex;justify-content:space-between;align-items:center;width:100%;padding:16px 18px;border:0;cursor:pointer;background:transparent;color:inherit;text-align:left}.sr12-header span{display:flex;flex-direction:column;gap:5px}.sr12-header small{color:#657874;font-size:12px}.sr12-header b{font-size:23px;font-weight:400}.sr12-body{padding:0 18px 18px}.sr12-context,.sr12-muted{font-size:13px;line-height:1.55;color:inherit;opacity:.82}.sr12-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:15px 0}.sr12-grid label{font-size:12px;font-weight:650;display:flex;flex-direction:column;gap:7px}.sr12-grid input,.sr12-grid select{width:100%;border:1px solid #becfc9;border-radius:9px;padding:9px;background:var(--input-bg,#fff);color:var(--text-primary,#1b2b28)}.sr12-actions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.sr12-error{color:#b42336;border:1px solid #e6a8ae;padding:10px;border-radius:8px;white-space:pre-wrap}.sr12-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:12px 0}.sr12-metrics>div{border:1px solid #dbe4e1;border-radius:12px;padding:12px}.sr12-metrics small{display:block;font-size:11px;color:#59726d;margin-bottom:6px}.sr12-metrics strong{font-size:21px;font-variant-numeric:tabular-nums}.sr12-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;margin:17px 0}.sr12-two>div{min-width:0}.sr12-results table{border-collapse:collapse;width:100%;font-size:12px}.sr12-results th,.sr12-results td{padding:7px;border-bottom:1px solid #dde6e3;text-align:left}.sr12-results h4,.sr12-results h5{margin:14px 0 10px}.sr12-svg{width:100%;max-width:380px;height:auto}.sr12-summary{border-left:3px solid #0d9488;padding:12px 14px;background:rgba(13,148,136,.07);border-radius:8px;margin:15px 0}.sr12-summary p{line-height:1.6;margin:6px 0}.sr12-results details{padding:12px 0}.sr12-results details summary{cursor:pointer;font-weight:650}.sr12-warning{font-size:13px;background:rgba(245,158,11,.1);border-radius:9px;padding:10px 12px}.sr12-cv{font-size:13px;line-height:1.5;padding:10px;background:rgba(13,148,136,.06);border-radius:8px}@media(max-width:600px){.sr12-classification{margin:12px 0}.sr12-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Inline, accessible, opt-in classification explanations */
+.sr12-field{display:flex;flex-direction:column;gap:7px;min-width:0}
+.sr12-field>label{font-size:12px;font-weight:650}
+.sr12-field>input,.sr12-field>select{width:100%;min-width:0;border:1px solid #becfc9;border-radius:9px;padding:9px;background:var(--input-bg,#fff);color:var(--text-primary,#1b2b28)}
+.sr12-help{font-size:12px;line-height:1.45;margin-top:2px;min-width:0}
+.sr12-help>summary{display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:var(--text-secondary,#447f78);font-weight:600;list-style:none;user-select:none}
+.sr12-help>summary::-webkit-details-marker{display:none}
+.sr12-help>summary:hover{text-decoration:underline}
+.sr12-help>summary:focus-visible{outline:2px solid #0d9488;outline-offset:3px;border-radius:3px}
+.sr12-help>summary>span{font-size:15px;line-height:1}
+.sr12-help-content{margin-top:8px;padding:9px 10px;border:1px solid rgba(13,148,136,.19);border-radius:9px;background:rgba(13,148,136,.045);color:inherit;font-weight:400;overflow-wrap:anywhere}
+.sr12-help-content p{margin:0 0 7px}
+.sr12-help-content p:last-child{margin-bottom:0}
+.sr12-metric-card{min-width:0}
+.sr12-metric-card .sr12-help{margin-top:9px}
+.sr12-metric-card .sr12-help-content{font-size:12px}
+
+.sr12-results .sr12-help{padding:0}
+.sr12-results .sr12-help>summary{font-size:12px;font-weight:600}
+
+/* One unified classification screen. GLM statistical inference is an opt-in detail,
+   not a competing workflow or a second page. */
+.sr15-flow-heading{display:flex;align-items:flex-start;gap:12px;margin:8px 0 14px}
+.sr15-flow-heading h3{margin:0 0 5px;font-size:1.05rem}
+.sr15-flow-heading p{margin:0;font-size:.82rem;color:var(--muted,#64748b)}
+.sr15-flow-index{display:inline-grid;place-items:center;flex:0 0 29px;height:29px;border-radius:50%;background:#0d9488;color:white;font-weight:700}
+.sr15-inference{border:1px solid #b9d8d2;border-radius:12px;margin-top:20px;overflow:hidden;background:rgba(13,148,136,.025)}
+.sr15-inference>summary{display:flex;flex-direction:column;gap:3px;padding:15px 17px;cursor:pointer;list-style:none;color:inherit}
+.sr15-inference>summary::-webkit-details-marker{display:none}
+.sr15-inference>summary::after{content:"Expand +";align-self:flex-start;font-size:.78rem;color:#0d9488;font-weight:700}
+.sr15-inference[open]>summary::after{content:"Collapse −"}
+.sr15-inference>summary:focus-visible{outline:3px solid #0d9488;outline-offset:-3px}
+.sr15-inference>summary>span{font-size:.78rem;color:var(--muted,#64748b)}
+.sr15-inference-body{padding:0 13px 13px}
+.sr15-inference-note{margin:7px 2px 15px;font-size:.84rem;line-height:1.6;color:var(--muted,#64748b)}
+.sr15-inference .sr6-panel{margin:12px 0}
+@media(max-width:600px){.sr15-inference>summary{padding:13px}.sr15-inference-body{padding:0 7px 7px}}
+
+/* Train → Evaluate → Interpret → Predict → Export workflow */
+.sr20-workflow-nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 16px}
+.sr20-workflow-nav button,.sr20-score-tabs button{border:1px solid #c8dad5;border-radius:9px;padding:9px 12px;background:transparent;color:inherit;cursor:pointer;font-size:12px;font-weight:650}
+.sr20-workflow-nav button.active,.sr20-score-tabs button.active{background:#0e857b;color:#fff;border-color:#0e857b}
+.sr20-workflow-nav button:disabled{opacity:.4;cursor:not-allowed}
+.sr20-interpret,.sr20-predict,.sr20-export{padding:8px 0 20px;line-height:1.55}
+.sr20-interpret h3,.sr20-predict h3,.sr20-export h3{font-size:1.12rem;margin:9px 0}
+.sr20-reduce{margin:20px 0;border:1px solid #bed5cf;border-radius:12px;padding:16px}
+.sr20-check-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:12px 0}
+.sr20-check-grid label,.sr20-version-picker label{display:flex;gap:9px;align-items:center;font-size:13px}
+.sr20-version-picker{display:flex;gap:15px;flex-wrap:wrap;background:rgba(13,148,136,.055);padding:12px;border-radius:9px;margin:12px 0}
+.sr20-score-tabs{display:flex;gap:7px;margin:14px 0}
+.sr20-batch-input{padding:12px;border:1px dashed #aecbc4;border-radius:10px;margin:10px 0}
+.sr20-batch-input label{display:flex;gap:10px;flex-direction:column;font-weight:650;font-size:13px}
+.sr20-scores{margin:18px 0;padding:14px;border:1px solid #c8dad5;border-radius:10px}
+.sr20-table-scroll{max-height:350px;overflow:auto}
+.sr20-interpret table,.sr20-predict table{width:100%;border-collapse:collapse;font-size:12px;margin:10px 0}
+.sr20-interpret td,.sr20-interpret th,.sr20-predict td,.sr20-predict th{padding:8px;border-bottom:1px solid #dbe5e1;text-align:left}
+
+/* Automatically recommended reduced models — displayed in Predict only */
+.sr20-auto-reduce{margin:14px 0 20px;}
+.sr20-auto-reduce .sr20-version-picker{flex-direction:column;align-items:stretch;gap:10px;}
+.sr20-auto-reduce .sr20-version-picker label{display:flex;align-items:flex-start;cursor:pointer;line-height:1.5;}
+.sr20-auto-reduce .sr20-version-picker input{accent-color:#0e857b;margin-top:4px;}
+.sr20-auto-reduce .sr20-version-picker input:disabled{cursor:not-allowed;}
+.sr20-reduction-details{padding:10px 13px;border:1px solid #dae7e3;border-radius:10px;}
+.sr20-reduction-details p{margin:4px 0 8px;overflow-wrap:anywhere;}
+.sr20-significant{font-weight:700;color:#0e857b;}
+.sr20-significance-summary{font-weight:600;font-size:13px;line-height:1.6;margin-top:10px;}
+@media(max-width:600px){.sr20-auto-reduce{padding:12px}.sr20-table-scroll{overflow-x:auto}}

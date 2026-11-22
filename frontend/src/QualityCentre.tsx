@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react'
 import './QualityVisuals.css'
+import type { CleaningPreset } from './CleaningStudio'
 type Kind = 'missing'|'duplicates'|'outliers'|'redundancy'|'inconsistency'|'invalid'|'smart'
 type Finding = {type:Kind;column:string;row:number|null;value:string|null;detail:string}
 type Point = {row:number;value:number;flagged:boolean}
 type Plot = {column:string;rule:string;lower:number|null;upper:number|null;center:number|null;minimum:number|null;maximum:number|null;total:number;flagged:number;points:Point[]}
 type SmartRule = {id:string;column:string;label:string;reason:string;flagged:number}
 type Report = {counts:Record<Kind,number>;findings:Finding[];limit:number;total_rows:number;plots:Plot[];validation_plots:Plot[];smart_plots:(Plot & {id:string;rule_label:string})[];smart_rules:SmartRule[];columns:{name:string;numeric:boolean}[]}
+// Cache scans by the actual File object, worksheet, and scan settings.
+// A cleaning operation creates a new File, so stale reports are never reused.
+const qualityReportCache = new WeakMap<File, Map<string, Report>>()
+const MAX_QUALITY_CACHE_ENTRIES_PER_FILE = 6
 const categories: {key:Kind;name:string;unit:string;help:string}[] = [
  {key:'missing',name:'Missing values',unit:'cells',help:'Information is blank or unavailable.'},
  {key:'duplicates',name:'Repeated rows',unit:'extra rows',help:'Rows contain exactly the same information.'},
@@ -22,7 +27,8 @@ function ValuePlot({plot,onPick}:{plot:Plot;onPick:(row:number)=>void}) {
  if(!points.length||!values.length)return <p>No finite values to plot.</p>
  const min=Math.min(...values), max=Math.max(...values), span=max-min||1, lo=min-span*.07, hi=max+span*.07
  const y=(v:number)=>28+(hi-v)/(hi-lo)*190
- const x=(r:number)=>92+(r-1)/Math.max(1,Math.max(...points.map(p=>p.row))-1)*640
+ const maxRow=points.reduce((max,p)=>Math.max(max,p.row),1)
+ const x=(r:number)=>92+(r-1)/Math.max(1,maxRow-1)*640
  const top=y(plot.upper??hi),bottom=y(plot.lower??lo)
  return <div className="qv-plot"><h4>{plot.column}</h4><p>{plot.flagged.toLocaleString()} flagged out of {plot.total.toLocaleString()} numeric values. Red dots need review.</p>
  <div className="qv-legend"><span>● Other values</span><span className="qv-red">● Flagged values</span><span>Shaded area: {plot.rule.toLowerCase()}</span></div>
@@ -35,28 +41,84 @@ function ValuePlot({plot,onPick}:{plot:Plot;onPick:(row:number)=>void}) {
  <text x="412" y="245" textAnchor="middle" fontSize="12" fill="#52657b">Record number →</text></svg>
  <p className="qv-limits">{plot.rule}: <b>{fmt(plot.lower)}</b> to <b>{fmt(plot.upper)}</b>. {points.length<plot.total?`Showing ${points.length} sampled points; counts include all records.`:'All finite values shown.'} Click a red dot to review its record.</p></div>
 }
-export default function QualityCentre({file,sheet,onDuplicates}:{file:File;sheet:string;onDuplicates:()=>void}) {
- const [report,setReport]=useState<Report|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[kind,setKind]=useState<Kind>('smart')
- const [method,setMethod]=useState('iqr'),[threshold,setThreshold]=useState('1.5'),[key,setKey]=useState(''),[column,setColumn]=useState(''),[minimum,setMinimum]=useState(''),[maximum,setMaximum]=useState('')
- const [selected,setSelected]=useState(''),[picked,setPicked]=useState<number|null>(null)
+export type ReviewDecision = { key: string; label: string; at: string }
+export function findingKey(f: Finding): string { return JSON.stringify([f.type,f.column,f.row,f.value,f.detail]) }
+const descriptions: Record<Kind,string> = {
+ missing:'Some cells are blank. Missing does not mean zero.',
+ duplicates:'Identical rows may be accidental or intentional.',
+ outliers:'Unusual values are not necessarily wrong.',
+ redundancy:'Empty, constant or identical columns may still be meaningful.',
+ inconsistency:'Capitalization and spacing can create duplicate categories.',
+ invalid:'Checks you configured have highlighted these records.',
+ smart:'Checks suggested from names and data patterns; verify their meaning.'
+}
+export default function QualityCentre({file,sheet,cleaningBusy,onResolve,onDuplicates,accepted,onAccept,onUnaccept}:{
+ file:File;sheet:string;cleaningBusy:boolean;onResolve:(preset:CleaningPreset)=>void;
+ onDuplicates:()=>void;accepted:ReviewDecision[];onAccept:(key:string,label:string)=>void;onUnaccept:(key:string)=>void
+}) {
+ const [report,setReport]=useState<Report|null>(null)
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false),[kind,setKind]=useState<Kind>('redundancy')
+ const [method,setMethod]=useState('iqr'),[threshold,setThreshold]=useState('1.5'),[uniqueKey,setUniqueKey]=useState(''),[rangeCol,setRangeCol]=useState(''),[minimum,setMinimum]=useState(''),[maximum,setMaximum]=useState('')
  const [settings,setSettings]=useState({method:'iqr',threshold:'1.5',key:'',range_column:'',minimum:'',maximum:''})
- useEffect(()=>{const controller=new AbortController();setBusy(true);setError('');setPicked(null);setSelected('')
- void fetch(`/api/excel/quality?${new URLSearchParams({sheet,...settings})}`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,signal:controller.signal}).then(async response=>{const data=await response.json();if(!response.ok||data.status!=='ok')throw new Error(data.error||'Quality scan failed.');if(!controller.signal.aborted)setReport({...data,findings:Array.isArray(data.findings)?data.findings:[],plots:Array.isArray(data.plots)?data.plots:[],validation_plots:Array.isArray(data.validation_plots)?data.validation_plots:[],smart_plots:Array.isArray(data.smart_plots)?data.smart_plots:[],smart_rules:Array.isArray(data.smart_rules)?data.smart_rules:[],columns:Array.isArray(data.columns)?data.columns:[]})}).catch((e:unknown)=>{if(!controller.signal.aborted){setReport(null);setError(e instanceof Error?e.message:'Quality scan failed.')}}).finally(()=>{if(!controller.signal.aborted)setBusy(false)});return ()=>controller.abort()},[file,sheet,settings])
- const rows=report?.findings.filter(f=>f.type===kind)??[], plots=kind==='outliers'?report?.plots??[]:kind==='invalid'?report?.validation_plots??[]:kind==='smart'?report?.smart_plots??[]:[]
- const plotKey=(p:Plot)=>('id' in p?String(p.id):p.column)
- const plot=plots.find(p=>plotKey(p)===selected)??(kind==='smart'?undefined:plots[0])
- const active=categories.find(c=>c.key===kind)!
- const displayed=rows.filter(f=>(picked===null||f.row===picked)&&(!plot||picked===null||f.column===plot.column))
+ const [graphId,setGraphId]=useState(''),[picked,setPicked]=useState<number|null>(null),[checked,setChecked]=useState<number[]>([])
+ const [reviewedOnly,setReviewedOnly]=useState(false)
+ useEffect(()=>{
+  const cacheKey = JSON.stringify([sheet,settings])
+  const cached = qualityReportCache.get(file)?.get(cacheKey)
+  setChecked([]);setPicked(null);setGraphId('');setError('')
+  if(cached){setReport(cached);setBusy(false);return}
+  const controller=new AbortController()
+  setBusy(true);setReport(null)
+  fetch(`/api/excel/quality?${new URLSearchParams({sheet,...settings})}`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,signal:controller.signal})
+  .then(async response=>{
+    const data=await response.json()
+    if(!response.ok||data.status!=='ok')throw new Error(data.error||'Quality scan failed.')
+    if(controller.signal.aborted)return
+    const normalized:Report={...data,findings:Array.isArray(data.findings)?data.findings:[],plots:Array.isArray(data.plots)?data.plots:[],validation_plots:Array.isArray(data.validation_plots)?data.validation_plots:[],smart_plots:Array.isArray(data.smart_plots)?data.smart_plots:[],smart_rules:Array.isArray(data.smart_rules)?data.smart_rules:[],columns:Array.isArray(data.columns)?data.columns:[]}
+    let entries=qualityReportCache.get(file)
+    if(!entries){entries=new Map<string,Report>();qualityReportCache.set(file,entries)}
+    if(entries.size>=MAX_QUALITY_CACHE_ENTRIES_PER_FILE)entries.delete(entries.keys().next().value!)
+    entries.set(cacheKey,normalized)
+    setReport(normalized)
+  })
+  .catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Quality scan failed.')})
+  .finally(()=>{if(!controller.signal.aborted)setBusy(false)})
+  return()=>controller.abort()
+ },[file,sheet,settings])
+ const rows=report?.findings.filter(f=>f.type===kind)??[]
+ const reviewed = (key:string)=>accepted.some(a=>a.key===key)
+ const visible=rows.filter(f=>(picked===null||f.row===picked)&&(reviewedOnly?reviewed(findingKey(f)):!reviewed(findingKey(f))))
  const cols=report?.columns??[]
- return <section className="quality-centre qv"><h3>Data Quality Centre</h3><p className="muted">Find problems in your data and understand why they matter. This scan does not change your file.</p>
- <div className="quality-cards">{categories.map(c=><button type="button" key={c.key} className={`quality-card ${kind===c.key?'selected':''}`} onClick={()=>{setKind(c.key);setPicked(null);setSelected('')}}><span>{c.name}</span><strong>{busy?'…':report?.counts[c.key]?.toLocaleString()??'—'}</strong><small>{c.unit} · View details</small></button>)}</div>
- <details className="qv-settings"><summary>Optional settings and custom rules</summary><p>Most users can keep the recommended settings. Add a rule only if you know which values should be allowed.</p><div className="quality-controls"><label>How to detect unusual numbers<select value={method} onChange={e=>{setMethod(e.target.value);setThreshold(e.target.value==='iqr'?'1.5':'3')}}><option value="iqr">Recommended (middle values)</option><option value="zscore">Distance from average</option></select></label><label>Sensitivity (advanced)<input type="number" min="0.1" max="20" step="0.1" value={threshold} onChange={e=>setThreshold(e.target.value)}/></label><label>Column that should be unique<select value={key} onChange={e=>setKey(e.target.value)}><option value="">No rule</option>{cols.map(c=><option key={c.name}>{c.name}</option>)}</select></label><label>Column with allowed range<select value={column} onChange={e=>setColumn(e.target.value)}><option value="">No rule</option>{cols.filter(c=>c.numeric).map(c=><option key={c.name}>{c.name}</option>)}</select></label><label>Smallest allowed value<input type="number" value={minimum} onChange={e=>setMinimum(e.target.value)} placeholder="Optional"/></label><label>Largest allowed value<input type="number" value={maximum} onChange={e=>setMaximum(e.target.value)} placeholder="Optional"/></label><button type="button" className="primary" disabled={busy||!Number.isFinite(Number(threshold))||Number(threshold)<=0||Number(threshold)>20} onClick={()=>setSettings({method,threshold,key,range_column:column,minimum,maximum})}>Scan dataset</button></div><p className="quality-note">Recommended detection (IQR) uses the middle half of the numbers to estimate their usual range. Distance from average (Z-score) uses the mean and standard deviation. A smaller sensitivity number flags more values.</p></details>
- {busy&&<p role="status">Scanning worksheet…</p>}{error&&<div className="error" role="alert">{error}</div>}
- {!busy&&report&&<div className="qv-result"><h3>{active.name}</h3><p>{active.help}</p>{kind==='outliers'&&<p className="qv-tip">Unusual does not mean wrong. Check whether the number is genuine before removing or changing it. Columns with too few numbers or no usable spread are skipped.</p>}{kind==='invalid'&&<p className="qv-tip">Example: if age should be between 0 and 120, choose the age column and enter those limits in Scan settings. Repeated identifiers are flagged only if you choose a unique column.</p>}
- {kind==='smart'&&<div className="qv-smart"><h4>Automatically suggested checks</h4><p>Nothing needs to be configured. Review the checks below and decide whether they make sense for your data. A value can trigger more than one check.</p>{report.smart_rules.length===0?<p>No additional rules could be inferred. The other quality checks still run automatically.</p>:<div className="qv-smart-grid">{report.smart_rules.map(r=>{const graph=report.smart_plots.find(p=>p.id===r.id);const expanded=!!graph&&selected===r.id;return <div className={`qv-smart-rule${expanded?' qv-smart-expanded':''}`} key={r.id}><strong>{r.column}</strong><b>{r.label}</b><p>{r.reason}</p><span className={r.flagged?'qv-red':''}>{r.flagged?`${r.flagged} ${r.flagged===1?'value':'values'} to review`:'No issue detected by this check'}</span>{graph&&<button type="button" className="qv-graph-toggle" aria-expanded={expanded} onClick={()=>{setSelected(expanded?'':r.id);setPicked(null)}}>{expanded?'Hide graph ↑':'View graph ↓'}</button>}{expanded&&graph&&<div className="qv-expanded-chart"><ValuePlot plot={graph} onPick={setPicked}/>{picked!==null&&<p role="status">Selected record {picked}. See the records to review below.</p>}</div>}</div>})}</div>}<p className="quality-note">Suggestions do not prove that values are invalid. Only you can confirm the meaning and requirements of your dataset.</p></div>}
- {kind!=='smart'&&plot&&<><label className="qv-select">Choose column to visualize<select value={plotKey(plot)} onChange={e=>{setSelected(e.target.value);setPicked(null)}}>{plots.map(p=><option key={plotKey(p)} value={plotKey(p)}>{p.column}{'rule_label' in p?` — ${p.rule_label}`:''}</option>)}</select></label><ValuePlot plot={plot} onPick={setPicked}/></>}
- {kind==='invalid'&&rows.length>0&&<div className="qv-breakdown"><h4>Why records were flagged</h4>{[...new Set(rows.map(r=>r.detail))].map(reason=>{const n=rows.filter(r=>r.detail===reason).length;return <div key={reason}><span>{reason} — {n}</span><div className="qv-bar"><i style={{width:`${100*n/rows.length}%`}}/></div></div>})}<small>Breakdown of the displayed findings only. The total above includes all findings.</small></div>}
- {kind==='duplicates'&&<button type="button" className="secondary" onClick={onDuplicates}>Open complete duplicate groups →</button>}
- <h4>Records to review</h4>{picked!==null&&<button className="secondary" onClick={()=>setPicked(null)}>Show all findings (selected record {picked})</button>}<p className="quality-note">Showing {displayed.length} of {report.counts[kind]} findings. Up to {report.limit} findings per category. Record numbers start at 1 after the header.</p>{displayed.length?<div className="table-scroll"><table><thead><tr><th>Record</th><th>Column</th><th>Value</th><th>Why flagged</th></tr></thead><tbody>{displayed.map((f,i)=><tr key={i}><td>{f.row??'—'}</td><td>{f.column}</td><td>{f.value??'—'}</td><td>{f.detail}</td></tr>)}</tbody></table></div>:<p>{picked!==null?'This record is not in the displayed findings. The chart tooltip shows its value.':'No findings under the current checks. This does not guarantee the data is error-free.'}</p>}</div>}
+ const scope=(f?:Finding)=>({type:kind,...(f?{column:f.column,detail:f.detail}:{}),settings})
+ const plots=kind==='outliers'?report?.plots??[]:kind==='invalid'?report?.validation_plots??[]:kind==='smart'?report?.smart_plots??[]:[]
+ const plotKey=(p:Plot)=>('id' in p?String(p.id):p.column)
+ const selectedPlot=plots.find(p=>plotKey(p)===graphId)
+ const flagged=categories.reduce((sum,c)=>sum+(report?.counts[c.key]??0),0)
+ const acceptedInCurrent=report?.findings.filter(f=>reviewed(findingKey(f))).length??0
+ const smartRules=report?.smart_rules??[]
+ const currentRuleKey=(id:string)=>`smart-rule:${id}`
+ const keep=(f:Finding)=>{const key=findingKey(f);onAccept(key,`Keep ${f.column}${f.row!==null?` · record ${f.row}`:''} as valid (${f.detail})`)}
+ const resolve=(f:Finding)=>onResolve({action:f.type==='redundancy'?'drop_column':f.type==='duplicates'?'duplicate_first':f.type==='inconsistency'?'replace_category':f.type==='missing'?'edit_cell':'edit_cell',column:f.column,row:f.row===null?'':String(f.row),source_value:f.value??'',reason:f.type==='redundancy'?f.detail:undefined,scope:f.row===null?undefined:scope(f)})
+ return <section className="ss-issues" aria-label="Data quality findings">
+  <div className="ss-issues-head"><div><h3>Detected issues</h3><p>Choose a category, inspect a finding, then resolve it or keep it as valid.</p></div><div className="ss-count">{busy?'Scanning…':`${flagged} raw findings · ${acceptedInCurrent} reviewed`}</div></div>
+  <div className="ss-issues-grid">
+   <nav className="ss-issue-nav" aria-label="Quality categories">{categories.map(c=><button key={c.key} type="button" className={`ss-issue-category ${kind===c.key?'is-active':''}`} aria-current={kind===c.key?'true':undefined} onClick={()=>{setKind(c.key);setGraphId('');setPicked(null);setChecked([]);setReviewedOnly(false)}}><span>{c.name}</span><strong>{busy?'…':report?.counts[c.key]??'—'}</strong></button>)}</nav>
+   <div className="ss-issue-detail">
+    <div className="ss-issue-detail-head"><div><h4>{categories.find(c=>c.key===kind)?.name}</h4><p>{descriptions[kind]}</p></div><label className="ss-review-filter"><input type="checkbox" checked={reviewedOnly} onChange={e=>setReviewedOnly(e.target.checked)}/> Reviewed only</label></div>
+    {busy&&<p role="status">Scanning the working dataset…</p>}
+    {error&&<div className="error" role="alert">{error}</div>}
+    {!busy&&report&&<>
+      {kind==='smart'&&<div className="ss-smart-list">{smartRules.length===0?<p>No additional suggestions found. Structural checks still apply.</p>:smartRules.map(r=>{const key=currentRuleKey(r.id);const plot=report.smart_plots.find(p=>p.id===r.id);return <article key={r.id} className="ss-finding"><div className="ss-finding-header"><div><strong>{r.column}: {r.label}</strong><p>{r.reason}</p><small>{r.flagged} values flagged; a suggestion is not proof of an error</small></div><span className={`ss-finding-status ${reviewed(key)?'accepted':''}`}>{reviewed(key)?'Accepted':'Suggested'}</span></div><div className="ss-actions">{reviewed(key)?<button type="button" className="secondary" onClick={()=>onUnaccept(key)}>Reopen</button>:<button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>onAccept(key,`Accept suggested rule: ${r.column} · ${r.label}`)}>Keep as valid</button>}{r.flagged>0&&<button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>onResolve({action:'remove_affected',column:r.column,scope:{type:'smart',column:r.column,detail:`${r.label} — ${r.reason}`,settings}})}>Review affected records</button>}{plot&&<button type="button" className="secondary" aria-expanded={graphId===r.id} onClick={()=>setGraphId(graphId===r.id?'':r.id)}>{graphId===r.id?'Hide graph':'View graph'}</button>}</div>{plot&&graphId===r.id&&<ValuePlot plot={plot} onPick={row=>{setPicked(row);setReviewedOnly(false)}}/>}</article>})}</div>}
+      {kind!=='smart'&&kind!=='redundancy'&&plots.length>0&&<div className="ss-graph-picker"><label>Numerical graph <select value={graphId} onChange={e=>setGraphId(e.target.value)}><option value="">Choose a graph (optional)</option>{plots.map(p=><option key={plotKey(p)} value={plotKey(p)}>{p.column}</option>)}</select></label>{selectedPlot&&<ValuePlot plot={selectedPlot} onPick={row=>{setPicked(row);setReviewedOnly(false)}}/>}</div>}
+      {kind==='duplicates'&&<button className="secondary" type="button" onClick={onDuplicates}>Open complete duplicate groups</button>}
+      {kind!=='smart'&&<><div className="ss-results-top"><strong>Records to review</strong><span>{visible.length} displayed of {report.counts[kind]} raw findings{report.counts[kind]>rows.length?' (scan limited)':''}</span></div>
+      {picked!==null&&<button type="button" className="secondary" onClick={()=>setPicked(null)}>Clear record {picked} filter</button>}
+      {visible.length>0&&<div className="ss-actions"><button className="secondary" type="button" disabled={!checked.length||cleaningBusy} onClick={()=>onResolve({action:'remove_rows',column:'',row:checked.join(','),scope:scope()})}>Remove {checked.length} selected records…</button><button className="secondary" type="button" disabled={cleaningBusy} onClick={()=>onResolve({action:'remove_affected',column:'',scope:scope()})}>Review all affected records…</button></div>}
+      <div className="ss-findings-scroll">{visible.map((f,i)=>{const key=findingKey(f),isReviewed=reviewed(key);return <article key={`${key}:${i}`} className={`ss-finding ${isReviewed?'is-reviewed':''}`}><div className="ss-finding-header"><div><div className="ss-finding-tag">{f.row===null?'Column finding':`Record ${f.row}`} · <strong>{f.column}</strong></div><p>{f.detail}</p>{f.value!==null&&<small>Observed value: <strong>{f.value}</strong></small>}</div><span className={`ss-finding-status ${isReviewed?'accepted':''}`}>{isReviewed?'Accepted':'Needs review'}</span></div><div className="ss-actions">{f.row!==null&&<label className="ss-select-row"><input type="checkbox" checked={checked.includes(f.row)} onChange={e=>setChecked(old=>e.target.checked?[...new Set([...old,f.row!])]:old.filter(r=>r!==f.row))}/> Select row</label>}{isReviewed?<button type="button" className="secondary" onClick={()=>onUnaccept(key)}>Reopen</button>:<><button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>keep(f)}>Keep as valid</button><button type="button" className="primary" disabled={cleaningBusy} onClick={()=>resolve(f)}>{f.type==='redundancy'?'Review column removal':'Resolve issue'}</button></>}{f.row!==null&&!isReviewed&&<button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>onResolve({action:'remove_rows',column:f.column,row:String(f.row),scope:scope(f)})}>Remove row…</button>}</div></article>})}{visible.length===0&&<p className="ss-empty">{reviewedOnly?'No reviewed findings in this category.':'No unreviewed findings in the displayed scan.'}</p>}</div>
+      <p className="ss-caution">Keep as valid records a review decision and leaves the data unchanged. Counts remain visible in the raw scan. Review flags are not proof of errors.</p></>}
+    </>}
+   </div>
+  </div>
+  <details className="ss-advanced-settings"><summary>Advanced scan settings and custom rules</summary><p>Default detection runs automatically. Only add custom rules when you know what is valid for your dataset.</p><div className="quality-controls"><label>Unusual value method<select value={method} onChange={e=>{setMethod(e.target.value);setThreshold(e.target.value==='iqr'?'1.5':'3')}}><option value="iqr">Recommended (IQR)</option><option value="zscore">Distance from average</option></select></label><label>Sensitivity<input type="number" min="0.1" max="20" step="0.1" value={threshold} onChange={e=>setThreshold(e.target.value)}/></label><label>Unique identifier<select value={uniqueKey} onChange={e=>setUniqueKey(e.target.value)}><option value="">None</option>{cols.map(c=><option key={c.name} value={c.name}>{c.name}</option>)}</select></label><label>Allowed range column<select value={rangeCol} onChange={e=>setRangeCol(e.target.value)}><option value="">None</option>{cols.filter(c=>c.numeric).map(c=><option key={c.name} value={c.name}>{c.name}</option>)}</select></label><label>Minimum<input type="number" value={minimum} onChange={e=>setMinimum(e.target.value)}/></label><label>Maximum<input type="number" value={maximum} onChange={e=>setMaximum(e.target.value)}/></label><button type="button" className="primary" disabled={busy||!Number.isFinite(Number(threshold))||Number(threshold)<=0||Number(threshold)>20} onClick={()=>setSettings({method,threshold,key:uniqueKey,range_column:rangeCol,minimum,maximum})}>Run scan</button></div></details>
  </section>
 }

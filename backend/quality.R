@@ -1,5 +1,6 @@
 # Read-only diagnostics. Row numbers are data-record indices, not physical Excel rows.
-.studio_quality <- function(df, method="iqr", threshold=1.5, key="", range_column="", minimum="", maximum="") {
+.studio_quality <- function(df, method="iqr", threshold=1.5, key="", range_column="", minimum="", maximum="", target=NULL, collect_details=TRUE) {
+  matched_rows <- integer()
   types <- c("missing", "duplicates", "outliers", "redundancy", "inconsistency", "invalid", "smart")
   counts <- setNames(integer(length(types)), types)
   findings <- list(); cap <- 200L
@@ -16,7 +17,9 @@
          points=lapply(shown,function(i) list(row=i,value=as.numeric(v[i]),flagged=i %in% flagged)))
   }
   add <- function(type, column, rows, values, detail) {
+    if (!is.null(target) && identical(type,target$type) && (is.null(target$column) || identical(column,target$column)) && (is.null(target$detail) || identical(detail,target$detail))) matched_rows <<- union(matched_rows,rows[!is.na(rows)])
     n <- length(rows); counts[[type]] <<- counts[[type]] + n
+    if (!collect_details) return(invisible(NULL))
     remaining <- cap - sum(vapply(findings, function(z) identical(z$type,type), logical(1)))
     if (n && remaining > 0L) for (i in seq_len(min(n,remaining))) {
       findings[[length(findings)+1L]] <<- list(type=type,column=column,row=as.integer(rows[i]),value=as.character(values[i]),detail=detail)
@@ -27,7 +30,7 @@
     id <- paste0("rule_", length(smart_rules)+1L)
     smart_rules[[length(smart_rules)+1L]] <<- list(id=id,column=column,label=label,reason=reason,flagged=length(rows))
     add("smart",column,rows,values,paste(label, "—", reason))
-    if (!is.null(v) && length(rows)) {
+    if (collect_details && !is.null(v) && length(rows)) {
       z <- plot_data(v,rows,lo,hi,NULL,column,"Suggested range")
       z$id <- id; z$rule_label <- label
       smart_plots[[length(smart_plots)+1L]] <<- z
@@ -97,7 +100,7 @@
     if (is.na(lo) || is.na(hi) || lo>hi || (nzchar(minimum)&&!is.finite(lo)) || (nzchar(maximum)&&!is.finite(hi))) stop("Invalid range limits.")
     v <- df[[range_column]]; ii <- which(is.finite(v) & (v<lo | v>hi))
     add("invalid",range_column,ii,v[ii],"Outside your allowed range")
-    validation_plots[[1L]] <- plot_data(v,ii,lo,hi,NULL,range_column,"Allowed range")
+    if (collect_details) validation_plots[[1L]] <- plot_data(v,ii,lo,hi,NULL,range_column,"Allowed range")
   }
   for (j in seq_along(df)) {
     nm <- names(df)[j]; v <- df[[j]]; txt <- as.character(v)
@@ -125,11 +128,11 @@
         }
         ii <- which(is.finite(v)&(v<lo|v>hi))
         add("outliers",nm,ii,v[ii],"Unusually low or high compared with other values in this column")
-        if(length(ii)) plots[[length(plots)+1L]] <- plot_data(v,ii,lo,hi,center,nm,"Expected range")
+        if(collect_details && length(ii)) plots[[length(plots)+1L]] <- plot_data(v,ii,lo,hi,center,nm,"Expected range")
       }
     }
   }
-  list(status="ok", total_rows=nrow(df), counts=as.list(counts), findings=findings, limit=cap, plots=plots, validation_plots=validation_plots, smart_plots=smart_plots, smart_rules=smart_rules, columns=lapply(names(df),function(nm) list(name=nm,numeric=is.numeric(df[[nm]]) && !inherits(df[[nm]],c("Date","POSIXt")))))
+  list(status="ok", matched_rows=if(is.null(target)) NULL else sort(as.integer(matched_rows)), total_rows=nrow(df), counts=as.list(counts), findings=findings, limit=cap, plots=plots, validation_plots=validation_plots, smart_plots=smart_plots, smart_rules=smart_rules, columns=lapply(names(df),function(nm) list(name=nm,numeric=is.numeric(df[[nm]]) && !inherits(df[[nm]],c("Date","POSIXt")))))
 }
 api <- plumber::pr_post(api,"/excel/quality",function(req,res,sheet="",method="iqr",threshold="1.5",key="",range_column="",minimum="",maximum="") {
   tryCatch({

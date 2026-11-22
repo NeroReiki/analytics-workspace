@@ -29,7 +29,7 @@
   names(counts)[which.max(counts)]
 }
 .studio_read <- function(path, sheet=NULL, .name_repair="unique") {
-  if (!endsWith(path, ".txt")) return(readxl::read_excel(path, sheet=sheet, .name_repair=.name_repair))
+  if (!endsWith(path, ".txt")) return(readxl::read_excel(path, sheet=sheet, .name_repair=.name_repair, trim_ws=FALSE))
   if (!is.null(sheet) && !identical(as.character(sheet), "Data")) stop("Worksheet not found.")
   result <- readr::read_delim(path, delim=.studio_delim(path),
     name_repair=.name_repair, show_col_types=FALSE, progress=FALSE,

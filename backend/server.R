@@ -1238,6 +1238,18 @@ api <- plumber::pr_post(api, "/excel/values", function(req, res, sheet = "", col
 }, parsers = "octet", serializer = plumber::serializer_json(auto_unbox = TRUE))
 source(file.path(backend_dir, "analytics.R"), local = TRUE, encoding = "UTF-8")
 source(file.path(backend_dir, "quality.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "cleaning.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "transformation.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "statistics.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "statistics_v2.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "anova_extended.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "readiness.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "regression_extended.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "prediction.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "trend_extended.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "interpretation_refinements.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "transformation_extended.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "classification.R"), local = TRUE, encoding = "UTF-8")
 
 
 
