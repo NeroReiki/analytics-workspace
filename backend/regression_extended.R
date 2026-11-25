@@ -68,7 +68,7 @@
     if(length(unique(vv))<2L) stop('Predictor ',nm,' must vary.')
     if(is.character(vv)) {
       lv <- sort(unique(vv))
-      if(length(lv)>15L) stop('Categorical variable ',nm,' has more than 15 levels.')
+      if(length(lv)>30L) stop('Categorical variable ',nm,' has more than 30 levels.')
       requested <- reference_levels[[nm]] %||% lv[1L]
       requested <- as.character(requested)
       if(length(requested)!=1L || !requested %in% lv) stop('Reference category for ',nm,' is not available in the complete-case data. Choose one of: ',paste(lv,collapse=', '))
@@ -167,7 +167,8 @@
     ', α = ',.v2_fmt(alpha),'). ',paste(vapply(results,function(item)item$interpretation,character(1)),collapse=' '),
     ' All coefficients describe associations conditional on the specified model; neither significance nor model fit proves causation or out-of-sample predictive quality.')
   table_co <- .v2_table('Individual model coefficients',
-    c('Term / category comparison','Estimate','Std. error','p-value','95% CI lower','95% CI upper','Odds ratio (logistic)'),rows)
+    if(method=='logistic') c('Term / category comparison','Estimate','Std. error','p-value','95% CI lower','95% CI upper','Odds ratio (logistic)') else c('Term / category comparison','Estimate','Std. error','p-value','95% CI lower','95% CI upper'),
+    if(method=='logistic') rows else lapply(rows,function(row)row[seq_len(6)]))
   tables <- list(.v2_table('Final fitted model — overall significance',
     c('Model','Dependent variable (Y)','Independent variables (X)','n','Overall p-value','Result'),
     list(.v2_row(if(method=='linear')'Multiple linear regression' else 'Binary logistic regression',

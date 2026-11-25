@@ -1,3 +1,4 @@
+import { repairReportEncoding } from './reportEncoding'
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import './ClassificationStudio.css'
 
@@ -44,7 +45,7 @@ async function runClassification(file:File,sheet:string,options:Record<string,un
   for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
   const response=await fetch('/api/excel/classification-v1',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:JSON.stringify({workbook:btoa(binary),sheet,options}),signal})
   const raw=await response.text();let json:Record<string,unknown>
-  try{json=JSON.parse(raw)}catch{throw new Error(`The R model validation API returned a non-JSON response (HTTP ${response.status}). Check the R terminal.`)}
+  try{json=repairReportEncoding(JSON.parse(raw)) as Record<string,unknown>}catch{throw new Error(`The R model validation API returned a non-JSON response (HTTP ${response.status}). Check the R terminal.`)}
   if(!response.ok||json.status!=='ok')throw new Error(String(json.message||`Model validation failed (HTTP ${response.status})`))
   return json as Response
 }
@@ -63,7 +64,7 @@ async function runWorkflow(file:File,sheet:string,options:Record<string,unknown>
   for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
   const response=await fetch('/api/excel/classification-workflow-v1',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:JSON.stringify({workbook:btoa(binary),sheet,options,action,...extras}),signal})
   const body=await response.text();let json:Record<string,unknown>
-  try{json=JSON.parse(body)}catch{throw new Error(`Workflow API did not return JSON (HTTP ${response.status}). Restart the updated R backend.`)}
+  try{json=repairReportEncoding(JSON.parse(body)) as Record<string,unknown>}catch{throw new Error(`Workflow API did not return JSON (HTTP ${response.status}). Restart the updated R backend.`)}
   if(!response.ok||json.status!=='ok')throw new Error(String(json.message||`Workflow API error (HTTP ${response.status})`))
   return json
 }

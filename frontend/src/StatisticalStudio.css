@@ -170,3 +170,52 @@
 @media(max-width:620px){.sr20-variable-grid{grid-template-columns:1fr}}
 
 .sr20-search{width:calc(100% - 16px);margin:7px 8px 0;box-sizing:border-box;border:1px solid #bfd2cd;border-radius:7px;padding:8px;font-size:12px}
+
+/* StatStudio V12 - align numerical and categorical analysis controls. */
+.sr10-predict-grid { align-items: start; }
+.sr10-predict-field {
+  align-content: start;
+  align-items: start;
+  grid-auto-rows: max-content;
+}
+.sr10-predict-field > span { line-height: 1.4; }
+.sr10-predict-field > input:not([type="checkbox"]):not([type="radio"]),
+.sr10-predict-field > select {
+  box-sizing: border-box;
+  display: block;
+  height: 42px;
+  min-height: 42px;
+  max-height: none;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 9px 10px;
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.25;
+  align-self: start;
+}
+.sr6-form-grid { align-items: start; }
+.sr6-form-grid > label, .sr6-field, .sr6-settings > label {
+  align-content: start;
+  align-items: start;
+}
+.sr6-form-grid select, .sr6-form-grid input[type="number"],
+.sr6-form-grid input[type="text"], .sr6-field select,
+.sr6-settings select {
+  box-sizing: border-box;
+  min-height: 42px;
+  height: 42px;
+  margin: 0;
+  line-height: 1.25;
+}
+/* Keep long predictor names aligned when the browser supports subgrid. */
+@supports (grid-template-rows: subgrid) {
+  .sr10-predict-grid { grid-auto-rows: auto; }
+  .sr10-predict-grid > .sr10-predict-field {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    align-self: stretch;
+    row-gap: 7px;
+  }
+}

@@ -1,10 +1,10 @@
-# Stat Studio — Stage 2 Statistical Readiness (read-only preflight).
+# Stat Studio â€” Stage 2 Statistical Readiness (read-only preflight).
 # Loaded AFTER statistics_v2.R. No packages beyond those already used by Stat Studio.
 # Checks can flag known risks but cannot establish sampling independence or causality.
 
 .sr7_readiness <- function(d, options) {
   method <- as.character(options$method %||% '')
-  supported <- c('describe','normality','correlation_matrix','ttest','wilcoxon',
+  supported <- c('describe','categorical_describe','normality','correlation_matrix','ttest','wilcoxon',
     'paired_ttest','paired_wilcoxon','anova','kruskal','chisquare','fisher',
     'linear','logistic','trend','pca','kmeans')
   issues <- list(); checked <- character(); observed <- 0L
@@ -70,7 +70,7 @@
     if(is.finite(iqr)&&iqr>0) {
       flagged<-sum(v<q[1]-3*iqr | v>q[2]+3*iqr)
       if(flagged>0)caution('extremes','Extreme numerical values detected',
-        paste(flagged,'observations fall beyond 3 × IQR from the quartiles.'),
+        paste(flagged,'observations fall beyond 3 Ã— IQR from the quartiles.'),
         'Review these values, their meaning, and influential-case diagnostics; do not remove legitimate values automatically.')
     }
   }
@@ -90,25 +90,35 @@
     note('design','Sampling design not automatically verified',
       'Column values alone cannot establish independence, survey weights, repeated subjects or clustering.',
       'Confirm how observations were collected. Choose a design-aware model if needed.')
-  if(method %in% c('describe','normality')) {
+  if(method=='categorical_describe') {
+    v <- col(as.character(options$x %||% ''), FALSE)
+
+    if(!is.null(v)) {
+        valid <- !is.na(v) & nzchar(trimws(as.character(v)))
+        n <- sum(valid)
+
+        missing_check(n, nrow(d))
+        sufficient(n, 1L, 'observations')
+    }
+  } else if(method %in% c('describe','normality')) {
     v<-col(as.character(options$x %||% ''),TRUE)
     if(!is.null(v)) {
       v<-finite(v);n<-length(v);missing_check(n,nrow(d))
       sufficient(n,if(method=='normality')3L else 1L,'observations')
-      if(method=='normality'&&n>5000)fatal('too_many','Shapiro–Wilk sample too large',
+      if(method=='normality'&&n>5000)fatal('too_many','Shapiroâ€“Wilk sample too large',
         paste(n,'nonmissing values; this implementation supports at most 5,000.'),
         'Use a suitable sample with a documented sampling strategy or graphical checks.')
       if(method=='normality'&&length(unique(v))<2)fatal('constant','No variation',
         'The selected values are all the same.','Choose a variable with variation.')
       if(method=='normality'&&n>=3&&n<=5000&&length(unique(v))>=2&&length(unique(v))<.1*n)
         caution('ties','Many identical values',
-          'Shapiro–Wilk assumes continuous measurements; many ties make the normality check less informative.',
+          'Shapiroâ€“Wilk assumes continuous measurements; many ties make the normality check less informative.',
           'Inspect measurement precision and the distribution plot.')
       if(method=='describe')outliers(v)
     }
   } else if(method=='correlation_matrix') {
     vars<-selected(options$variables)
-    if(length(vars)<2||length(vars)>12)fatal('variables','Select 2–12 variables',
+    if(length(vars)<2||length(vars)>12)fatal('variables','Select 2â€“12 variables',
       'Correlation requires between 2 and 12 numerical measurements.',
       'Select an appropriate set of measurements.')
     values<-lapply(vars,function(s)col(s,TRUE)); names(values)<-vars
@@ -172,7 +182,7 @@
         if(length(ys)>=1L&&all(count>=2L)) {
           v<-outcome_values[[1L]][keep];vars<-vapply(split(v,g[[1L]]),stats::var,numeric(1));pos<-vars[is.finite(vars)&vars>0]
           if(length(pos)>1L&&max(pos)/min(pos)>4L)
-            caution('anova_heterogeneity','Unequal group variance screening',paste('Largest positive group variance is',round(max(pos)/min(pos),1),'times the smallest.'),'Consider Welch ANOVA with Games–Howell post-hoc comparisons; inspect residual plots.')
+            caution('anova_heterogeneity','Unequal group variance screening',paste('Largest positive group variance is',round(max(pos)/min(pos),1),'times the smallest.'),'Consider Welch ANOVA with Gamesâ€“Howell post-hoc comparisons; inspect residual plots.')
         }
       }
       if(typ=='manova') {
@@ -190,7 +200,7 @@
         note('ancova_slopes','Check homogeneity of regression slopes','ANCOVA assumes the covariate association is comparable across group levels unless interactions are explicitly modeled.','Inspect factor-by-covariate interactions and residual diagnostics; this is not automatically verified.')
       }
       if(typ%in%c('two_way','factorial'))note('anova_type1','Sequential sums of squares','This implementation reports Type I sums of squares. Main-effect p-values depend on factor order in unbalanced designs.','Review design balance; interpret interactions before main effects.')
-      if(typ=='welch')note('welch','Unequal variances allowed','Welch uses unequal-variance group comparison and Games–Howell pairwise contrasts.','Groups still need independent observations and reasonable sampling support.')
+      if(typ=='welch')note('welch','Unequal variances allowed','Welch uses unequal-variance group comparison and Gamesâ€“Howell pairwise contrasts.','Groups still need independent observations and reasonable sampling support.')
       if(typ=='manova')note('manova_assumptions','Multivariate assumptions','MANOVA additionally depends on covariance structure, multivariate outliers and independent observations.','Inspect these design issues before drawing conclusions.')
     }
   } else if(method %in% c('ttest','wilcoxon','kruskal')) {
@@ -202,7 +212,7 @@
       if(is.null(v)||is.null(g))next
       valid<-complete(v)&complete(g);yy<-v[valid];gg<-factor(as.character(g[valid]));n<-length(yy);ng<-nlevels(gg)
       missing_check(n,nrow(d));sufficient(n,if(method=='anova')5L else 4L,'observations')
-      if(ng<2 || ng>35)fatal('groups','Invalid number of groups',paste(ng,'nonempty groups detected; 2–35 are supported.'),'Use a suitable categorical grouping variable.')
+      if(ng<2 || ng>35)fatal('groups','Invalid number of groups',paste(ng,'nonempty groups detected; 2â€“35 are supported.'),'Use a suitable categorical grouping variable.')
       if(method %in% c('ttest','wilcoxon')&&ng!=2)fatal('two_groups','Exactly two groups required',
         paste(ng,'groups detected.'),'Choose a categorical variable with exactly two groups.')
       if(ng>1 && n<=ng)fatal('degrees','Insufficient residual degrees of freedom','There are not enough observations relative to groups.','Increase sample size or reduce groups.')
@@ -243,7 +253,7 @@
       if(n>=4) {
         t<-base::table(as.character(a[keep]),as.character(b[keep]));nc<-ncol(t);nr<-nrow(t)
         if(nr<2 || nc<2)fatal('levels','Both variables need two or more categories',
-          paste('Observed dimensions:',nr,'×',nc),'Choose variables that vary in both dimensions.')
+          paste('Observed dimensions:',nr,'Ã—',nc),'Choose variables that vary in both dimensions.')
         if(nr*nc>100)fatal('too_many_cells','More than 100 cells','The selected contingency table exceeds 100 cells.','Merge categories only if substantively justified.')
         if(method=='fisher'&&nr*nc>16)fatal('fisher_size','Table too large for current Fisher implementation',
           paste('Table has',nr*nc,'cells; maximum is 16.'),'Choose fewer categories or use an appropriate alternate analysis.')
@@ -253,14 +263,14 @@
             caution('expected','Sparse expected frequencies',paste(sum(e<5),'of',length(e),'expected counts fall below 5.'),
               'The Chi-square approximation may be unreliable. Consider Fisher for an eligible small table or an appropriate exact/simulation method.')
           if(method=='fisher'&&nr*nc>4)caution('fisher_computation','Fisher test on a larger table',
-            paste('This is a',nr,'×',nc,'table; exact computation may be expensive or fail.'),
+            paste('This is a',nr,'Ã—',nc,'table; exact computation may be expensive or fail.'),
             'If the exact algorithm cannot run, use a justified alternative and document it.')
         }
       }
     }
   } else if(method %in% c('linear','logistic')) {
     y<-col(as.character(options$x %||% ''),TRUE);preds<-selected(options$predictors)
-    if(length(preds)<1||length(preds)>8)fatal('predictors','Choose 1–8 independent predictors',
+    if(length(preds)<1||length(preds)>8)fatal('predictors','Choose 1â€“8 independent predictors',
       paste(length(preds),'predictors selected.'),'Select the appropriate explanatory variables.')
     if(as.character(options$x %||% '') %in% preds)fatal('self_predictor','Outcome selected as predictor',
       'The outcome cannot also be a predictor.','Remove the outcome from the independent-variable list.')
@@ -287,7 +297,7 @@
       for(nm in preds){v<-xx[[nm]][keep];distinct<-length(unique(v))
         if(distinct<2)fatal('constant_predictor','A predictor has no variation',paste(nm,'is constant after missing-value filtering.'),
           'Remove or replace that predictor.')
-        if(!is.numeric(v)&&distinct>15)fatal('many_levels','Too many categorical levels',paste(nm,'has',distinct,'levels; the current model supports up to 15.'),
+        if(!is.numeric(v)&&distinct>30)fatal('many_levels','Too many categorical levels',paste(nm,'has',distinct,'levels; the current model supports up to 30.'),
           'Choose a meaningful lower-cardinality predictor or encode categories appropriately.')
         if(is.numeric(v))outliers(v)
       }
@@ -351,8 +361,8 @@
         'The number of complete observations must exceed the number of variables.','Use more complete observations or fewer variables.')
       if(method=='kmeans') {
         k<-suppressWarnings(as.integer(options$clusters %||% 3L))
-        if(length(k)!=1||!is.finite(k)||k<2||k>8)fatal('cluster_count','Select 2–8 clusters',
-          'K-Means requires 2–8 clusters.','Choose a supported cluster count.')
+        if(length(k)!=1||!is.finite(k)||k<2||k>8)fatal('cluster_count','Select 2â€“8 clusters',
+          'K-Means requires 2â€“8 clusters.','Choose a supported cluster count.')
         if(n>0&&length(k)==1L&&is.finite(k)&&k>=2&&k<=8&&all(vapply(x,function(z)length(unique(z[keep]))>=2,logical(1)))) {
           data<-as.data.frame(lapply(x,function(z)z[keep]))
           if(nrow(unique(data))<k)fatal('distinct_rows','Not enough distinct observations',

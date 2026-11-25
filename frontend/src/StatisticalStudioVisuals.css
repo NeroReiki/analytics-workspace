@@ -1,0 +1,14 @@
+/* Statistical Studio interactive visualizations */
+.sr-vis-explorer { display: grid; gap: 12px; min-width: 0; }
+.sr-vis-controls { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.sr-vis-controls label:not(.sr-vis-toggle) { display: grid; gap: 5px; flex: 1 1 190px; font-size: .88rem; font-weight: 600; }
+.sr-vis-controls select { min-width: 0; width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid #cad7df; color: inherit; background: var(--sr-bg, #fff); }
+.sr-vis-toggle { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; font-size: .85rem; padding-bottom: 9px; }
+.sr-vis-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: .83rem; }
+.sr-vis-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sr-vis-legend i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.sr-vis-heatmap th, .sr-vis-heatmap td { white-space: nowrap; padding: 10px 14px; }
+.sr-vis-heatmap td { text-align: right; font-variant-numeric: tabular-nums; }
+.sr-vis-pca-explain { padding: 16px; background: rgba(13,148,136,.045); border: 1px solid rgba(13,148,136,.2); border-radius: 12px; display: grid; gap: 8px; }
+.sr-vis-pca-explain section { border-top: 1px solid rgba(13,148,136,.18); padding-top: 10px; }
+.sr-vis-pca-explain p { margin: 4px 0; line-height: 1.6; }

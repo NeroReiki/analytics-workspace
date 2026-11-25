@@ -99,6 +99,24 @@
   alpha <- suppressWarnings(as.numeric(options$alpha %||% 0.05))
   if(length(alpha)!=1 || !is.finite(alpha) || alpha<=0 || alpha>=1) stop('Alpha must be between 0 and 1.')
   context<-substr(trimws(as.character(options$context %||% '')),1,160)
+  if(method=='categorical_describe') {
+    nm<-as.character(options$x %||% '')
+    if(length(nm)!=1L||!nzchar(nm)||!nm %in% names(d))stop('Choose an available categorical column.')
+    values<-as.character(d[[nm]])
+    valid<-!is.na(d[[nm]])&nzchar(trimws(values))
+    counts<-sort(table(values[valid]),decreasing=TRUE)
+    if(!length(counts))stop('The selected column has no valid category values.')
+    n<-sum(counts); missing<-sum(!valid)
+    freqs<-as.numeric(counts); labels<-names(counts)
+    rows<-lapply(seq_along(freqs),function(i).v2_row(labels[i],as.integer(freqs[i]),round(100*freqs[i]/n,2)))
+    return(list(status='ok',method=method,title=paste('Categorical descriptive statistics:',nm),alpha=NULL,
+      stats=list(n=as.integer(n),missing=as.integer(missing),category_count=length(counts),mode=labels[1]),
+      tables=list(.v2_table('Category frequencies and percentages',c('Category','Frequency','Percentage (%)'),rows)),
+      plot=list(type='groups',points=lapply(seq_along(freqs),function(i)list(name=labels[i],mean=as.numeric(freqs[i]))),x_label=nm,y_label='Frequency'),
+      warnings=character(),hypothesis=NULL,
+      interpretations=list(simple=paste0('The variable ',nm,' has ',n,' valid records in ',length(counts),' categories and ',missing,' missing/blank records. The most frequent category is ',labels[1],' with ',freqs[1],' records (',round(100*freqs[1]/n,1),'%). The bar chart and table show every category; this is a description, not a significance test.'),
+        detailed=paste0('Categorical descriptive analysis of ',nm,'. Valid n = ',n,'; missing/blank = ',missing,'; observed categories = ',length(counts),'. The modal category is ',labels[1],' (frequency ',freqs[1],'; ',round(100*freqs[1]/n,2),'% of valid records). Percentages exclude missing or blank entries from the denominator. Different record frequencies need not represent population proportions, especially when records are repeated or survey weights are required. No hypothesis test or p-value is computed.'))))
+  }
   if(method %in% c('linear','logistic')) return(.v4_regression(d,options,alpha,context))
   if(method=='anova') return(.v3_anova(d,options,alpha,context))
   if(method=='trend') return(.v6_trend(d,options,alpha,context))
@@ -371,8 +389,32 @@ if(method %in% c('linear','logistic') && is.list(s$coefficients)) {
     }
   }
   if(method=='trend'){base$interpretations$simple<-if(!is.null(s$p)&&s$p<alpha)'There is statistical evidence of a nonzero linear trend, but dependence across time may invalidate this simple test.' else 'This basic trend test does not provide strong evidence of a nonzero linear slope; it is not a forecasting model.'}
-  if(method=='pca'&&!is.null(s$loadings))base$tables<-c(base$tables,list(.v2_table('Principal component loadings',c('Variable','PC1','PC2'),lapply(s$loadings,function(v).v2_row(v$variable,v$pc1,v$pc2)))))
-  if(method=='kmeans'&&!is.null(s$cluster_sizes))base$tables<-c(base$tables,list(.v2_table('Cluster counts',c('Cluster','Size'),lapply(seq_along(s$cluster_sizes),function(i).v2_row(paste('Cluster',i),s$cluster_sizes[i])))))
+  if(method=='pca'&&!is.null(s$loadings)) {
+    base$tables<-c(base$tables,list(.v2_table('Principal component loadings',c('Variable','PC1','PC2'),lapply(s$loadings,function(v).v2_row(v$variable,v$pc1,v$pc2)))))
+    ev<-as.numeric(s$explained_variance)
+    base$tables<-c(base$tables,list(.v2_table('Explained variance',c('Component','Variance explained (%)','Cumulative (%)'),lapply(seq_along(ev),function(i).v2_row(paste0('PC',i),round(100*ev[i],2),round(100*sum(ev[seq_len(i)]),2))))))
+    top<-function(comp) {
+      loads<-vapply(s$loadings,function(v)as.numeric(v[[comp]]),numeric(1))
+      names(loads)<-vapply(s$loadings,function(v)as.character(v$variable),character(1))
+      o<-order(abs(loads),decreasing=TRUE)
+      paste(vapply(head(o,3),function(i)paste0(names(loads)[i],' (',sprintf('%+.3f',loads[i]),')'),character(1)),collapse=', ')
+    }
+    base$interpretations$simple<-paste0('PCA analyzed ',s$n,' complete records using ',length(s$loadings),' standardized variables. PC1 accounts for ',round(100*ev[1],1),'% of the total standardized variation; PC2 accounts for ',round(100*ev[2],1),'%. The strongest PC1 weights are ',top('pc1'),'. For PC2 they are ',top('pc2'),'. Component scores locate each record on these new dimensions; loadings describe how the original variables contribute. PCA does not establish causes.')
+    base$interpretations$detailed<-paste0('PC1 captures the most standardized variance (',round(100*ev[1],2),'%), and PC2 captures the largest remaining direction orthogonal to PC1 (',round(100*ev[2],2),'%). Together they capture ',round(100*sum(ev[1:2]),2),'%. PC1 leading loadings: ',top('pc1'),'; PC2 leading loadings: ',top('pc2'),'. A loading is a signed coefficient in a principal-component direction, not a percentage or regression effect. Each observation has a PC score computed from its standardized values. The overall sign of a component can be reversed without changing the solution. Interpret variable relationships and outliers, not causal effects. No hypothesis test was performed.')
+    base$hypothesis<-NULL
+  }
+  if(method=='kmeans'&&!is.null(s$cluster_sizes)) {
+    base$tables<-c(base$tables,list(.v2_table('Cluster counts',c('Cluster','Size','Share (%)'),lapply(seq_along(s$cluster_sizes),function(i).v2_row(paste('Cluster',i),s$cluster_sizes[i],round(100*s$cluster_sizes[i]/sum(s$cluster_sizes),1))))))
+    profiles<-s$cluster_profile
+    if(length(profiles)) {
+      vnames<-as.character(unlist(s$selected_variables))
+      base$tables<-c(base$tables,list(.v2_table('Cluster profiles — original variable units',c('Cluster','n',vnames),lapply(profiles,function(v)c(list(v$cluster,v$n),lapply(vnames,function(nm)round(as.numeric(v$means[[nm]]),3)))))))
+      descriptions<-vapply(profiles,function(v)paste0(v$cluster,' (n=',v$n,'): ',paste(vapply(vnames,function(nm)paste0(nm,' = ',.v2_fmt(v$means[[nm]])),character(1)),collapse=', ')),character(1))
+      base$interpretations$simple<-paste0('K-Means grouped ',s$n,' observations into ',length(profiles),' clusters using standardized variables. ',paste(descriptions,collapse='; '),'. Compare the cluster profile means to understand what distinguishes the groups; cluster numbers do not represent rankings.')
+      base$interpretations$detailed<-paste0('K-Means used standardized Euclidean distances to form ',length(profiles),' groups from ',s$n,' complete observations. ',paste(descriptions,collapse='; '),'. Between-cluster sum of squares divided by total sum of squares = ',.v2_fmt(s$between_total_ratio),' (',round(100*s$between_total_ratio,1),'%); this describes sample separation, not validated cluster quality. The selected cluster count is not proven optimal. Check stability, outliers, cluster overlap, and repeated units. No p-value is calculated.')
+    }
+    base$hypothesis<-NULL
+  }
   base
 }
 

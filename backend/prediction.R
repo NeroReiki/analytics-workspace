@@ -47,7 +47,7 @@
     if (length(unique(vv)) < 2L) stop('Predictor ', nm, ' must vary.')
     if (is.character(vv)) {
       lv <- sort(unique(vv))
-      if (length(lv) > 15L) stop('Categorical variable ', nm, ' has more than 15 levels.')
+      if (length(lv) > 30L) stop('Categorical variable ', nm, ' has more than 30 levels.')
       requested <- as.character(reference_levels[[nm]] %||% lv[1L])
       if (length(requested) != 1L || is.na(requested) || !requested %in% lv)
         stop('Reference category for ', nm, ' is not available in the model data.')

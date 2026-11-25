@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import './QualityVisuals.css'
 import type { CleaningPreset } from './CleaningStudio'
+import VariableIssueReview from './VariableIssueReview'
+import SmartRuleReview from './SmartRuleReview'
 type Kind = 'missing'|'duplicates'|'outliers'|'redundancy'|'inconsistency'|'invalid'|'smart'
 type Finding = {type:Kind;column:string;row:number|null;value:string|null;detail:string}
 type Point = {row:number;value:number;flagged:boolean}
@@ -52,20 +54,23 @@ const descriptions: Record<Kind,string> = {
  invalid:'Checks you configured have highlighted these records.',
  smart:'Checks suggested from names and data patterns; verify their meaning.'
 }
-export default function QualityCentre({file,sheet,cleaningBusy,onResolve,onDuplicates,accepted,onAccept,onUnaccept}:{
- file:File;sheet:string;cleaningBusy:boolean;onResolve:(preset:CleaningPreset)=>void;
- onDuplicates:()=>void;accepted:ReviewDecision[];onAccept:(key:string,label:string)=>void;onUnaccept:(key:string)=>void
+export default function QualityCentre({file,sheet,cleaningBusy,onResolve,onDuplicates,accepted,onAccept,onUnaccept,onAcceptMany,onUnacceptMany,initialKind='missing'}:{
+ file:File;sheet:string;cleaningBusy:boolean;initialKind?:Kind;onResolve:(preset:CleaningPreset)=>void;
+ onDuplicates:()=>void;accepted:ReviewDecision[];onAccept:(key:string,label:string)=>void;onUnaccept:(key:string)=>void;onAcceptMany:(decisions:{key:string;label:string}[])=>void;onUnacceptMany:(keys:string[])=>void
 }) {
  const [report,setReport]=useState<Report|null>(null)
- const [error,setError]=useState(''),[busy,setBusy]=useState(false),[kind,setKind]=useState<Kind>('redundancy')
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false),[kind,setKind]=useState<Kind>(initialKind)
  const [method,setMethod]=useState('iqr'),[threshold,setThreshold]=useState('1.5'),[uniqueKey,setUniqueKey]=useState(''),[rangeCol,setRangeCol]=useState(''),[minimum,setMinimum]=useState(''),[maximum,setMaximum]=useState('')
  const [settings,setSettings]=useState({method:'iqr',threshold:'1.5',key:'',range_column:'',minimum:'',maximum:''})
- const [graphId,setGraphId]=useState(''),[picked,setPicked]=useState<number|null>(null),[checked,setChecked]=useState<number[]>([])
+ const [graphId,setGraphId]=useState(''),[outlierColumn,setOutlierColumn]=useState('all'),[picked,setPicked]=useState<number|null>(null),[checked,setChecked]=useState<number[]>([])
  const [reviewedOnly,setReviewedOnly]=useState(false)
+ const [expandedSmart,setExpandedSmart]=useState('')
+ const [lastBulk,setLastBulk]=useState<{keys:string[];label:string}|null>(null)
+ useEffect(()=>setLastBulk(null),[file,sheet,settings])
  useEffect(()=>{
   const cacheKey = JSON.stringify([sheet,settings])
   const cached = qualityReportCache.get(file)?.get(cacheKey)
-  setChecked([]);setPicked(null);setGraphId('');setError('')
+  setChecked([]);setPicked(null);setGraphId('');setOutlierColumn('all');setError('')
   if(cached){setReport(cached);setBusy(false);return}
   const controller=new AbortController()
   setBusy(true);setReport(null)
@@ -85,11 +90,11 @@ export default function QualityCentre({file,sheet,cleaningBusy,onResolve,onDupli
   .finally(()=>{if(!controller.signal.aborted)setBusy(false)})
   return()=>controller.abort()
  },[file,sheet,settings])
- const rows=report?.findings.filter(f=>f.type===kind)??[]
+ const rows=kind==='missing'?[]:(report?.findings.filter(f=>f.type===kind&&(kind!=='outliers'||outlierColumn==='all'||f.column===outlierColumn))??[])
  const reviewed = (key:string)=>accepted.some(a=>a.key===key)
- const visible=rows.filter(f=>(picked===null||f.row===picked)&&(reviewedOnly?reviewed(findingKey(f)):!reviewed(findingKey(f))))
+ const visible=rows.slice(0,150).filter(f=>(picked===null||f.row===picked)&&(reviewedOnly?reviewed(findingKey(f)):!reviewed(findingKey(f))))
  const cols=report?.columns??[]
- const scope=(f?:Finding)=>({type:kind,...(f?{column:f.column,detail:f.detail}:{}),settings})
+ const scope=(f?:Finding)=>({type:kind,...(f?{column:f.column,detail:f.detail}:kind==='outliers'&&outlierColumn!=='all'?{column:outlierColumn}:{}),settings})
  const plots=kind==='outliers'?report?.plots??[]:kind==='invalid'?report?.validation_plots??[]:kind==='smart'?report?.smart_plots??[]:[]
  const plotKey=(p:Plot)=>('id' in p?String(p.id):p.column)
  const selectedPlot=plots.find(p=>plotKey(p)===graphId)
@@ -97,24 +102,77 @@ export default function QualityCentre({file,sheet,cleaningBusy,onResolve,onDupli
  const acceptedInCurrent=report?.findings.filter(f=>reviewed(findingKey(f))).length??0
  const smartRules=report?.smart_rules??[]
  const currentRuleKey=(id:string)=>`smart-rule:${id}`
+ const outlierRows=report?.findings.filter(f=>f.type==='outliers')??[]
+ const outlierColumns=Array.from(new Set([...outlierRows.map(f=>f.column),...(report?.plots??[]).map(p=>p.column)]))
+ const outlierGroups=outlierColumns.map(column=>{
+   const found=outlierRows.filter(f=>f.column===column)
+   const rawCount=report?.plots.find(p=>p.column===column)?.flagged??found.length
+   const acceptedCount=found.filter(f=>reviewed(findingKey(f))).length
+   return {column,found,rawCount,acceptedCount,pending:found.length-acceptedCount,limited:rawCount>found.length}
+ })
+ const displayedRawCount=kind==='outliers'&&outlierColumn!=='all'?(report?.plots.find(p=>p.column===outlierColumn)?.flagged??rows.length):(report?.counts[kind]??0)
+ const outlierLimited=(report?.counts.outliers??0)>outlierRows.length
+ const changeOutlierColumn=(column:string)=>{
+   setOutlierColumn(column)
+   setGraphId(column==='all'?'':column)
+   setPicked(null)
+   setChecked([])
+   setReviewedOnly(false)
+ }
+ const acceptBulk=(items:Finding[],label:string)=>{
+   const pending=items.filter(f=>!reviewed(findingKey(f)))
+   if(!pending.length)return
+   if(!window.confirm(`Keep ${pending.length} unusual-value finding(s) as valid for ${label}?\n\nThis only marks findings as reviewed. No source data will change.`))return
+   const decisions=pending.map(f=>({key:findingKey(f),label:`Keep ${f.column}${f.row===null?'':` · record ${f.row}`} as valid (${f.detail})`}))
+   onAcceptMany(decisions)
+   setLastBulk({keys:decisions.map(d=>d.key),label})
+ }
+ const undoBulk=()=>{
+   if(!lastBulk)return
+   onUnacceptMany(lastBulk.keys)
+   setLastBulk(null)
+ }
  const keep=(f:Finding)=>{const key=findingKey(f);onAccept(key,`Keep ${f.column}${f.row!==null?` · record ${f.row}`:''} as valid (${f.detail})`)}
  const resolve=(f:Finding)=>onResolve({action:f.type==='redundancy'?'drop_column':f.type==='duplicates'?'duplicate_first':f.type==='inconsistency'?'replace_category':f.type==='missing'?'edit_cell':'edit_cell',column:f.column,row:f.row===null?'':String(f.row),source_value:f.value??'',reason:f.type==='redundancy'?f.detail:undefined,scope:f.row===null?undefined:scope(f)})
  return <section className="ss-issues" aria-label="Data quality findings">
   <div className="ss-issues-head"><div><h3>Detected issues</h3><p>Choose a category, inspect a finding, then resolve it or keep it as valid.</p></div><div className="ss-count">{busy?'Scanning…':`${flagged} raw findings · ${acceptedInCurrent} reviewed`}</div></div>
   <div className="ss-issues-grid">
-   <nav className="ss-issue-nav" aria-label="Quality categories">{categories.map(c=><button key={c.key} type="button" className={`ss-issue-category ${kind===c.key?'is-active':''}`} aria-current={kind===c.key?'true':undefined} onClick={()=>{setKind(c.key);setGraphId('');setPicked(null);setChecked([]);setReviewedOnly(false)}}><span>{c.name}</span><strong>{busy?'…':report?.counts[c.key]??'—'}</strong></button>)}</nav>
+   <nav className="ss-issue-nav" aria-label="Quality categories">{categories.map(c=><button key={c.key} type="button" className={`ss-issue-category ${kind===c.key?'is-active':''}`} aria-current={kind===c.key?'true':undefined} onClick={()=>{setKind(c.key);setGraphId('');setOutlierColumn('all');setPicked(null);setChecked([]);setReviewedOnly(false)}}><span>{c.name}</span><strong>{busy?'…':report?.counts[c.key]??'—'}</strong></button>)}</nav>
    <div className="ss-issue-detail">
     <div className="ss-issue-detail-head"><div><h4>{categories.find(c=>c.key===kind)?.name}</h4><p>{descriptions[kind]}</p></div><label className="ss-review-filter"><input type="checkbox" checked={reviewedOnly} onChange={e=>setReviewedOnly(e.target.checked)}/> Reviewed only</label></div>
     {busy&&<p role="status">Scanning the working dataset…</p>}
     {error&&<div className="error" role="alert">{error}</div>}
     {!busy&&report&&<>
-      {kind==='smart'&&<div className="ss-smart-list">{smartRules.length===0?<p>No additional suggestions found. Structural checks still apply.</p>:smartRules.map(r=>{const key=currentRuleKey(r.id);const plot=report.smart_plots.find(p=>p.id===r.id);return <article key={r.id} className="ss-finding"><div className="ss-finding-header"><div><strong>{r.column}: {r.label}</strong><p>{r.reason}</p><small>{r.flagged} values flagged; a suggestion is not proof of an error</small></div><span className={`ss-finding-status ${reviewed(key)?'accepted':''}`}>{reviewed(key)?'Accepted':'Suggested'}</span></div><div className="ss-actions">{reviewed(key)?<button type="button" className="secondary" onClick={()=>onUnaccept(key)}>Reopen</button>:<button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>onAccept(key,`Accept suggested rule: ${r.column} · ${r.label}`)}>Keep as valid</button>}{r.flagged>0&&<button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>onResolve({action:'remove_affected',column:r.column,scope:{type:'smart',column:r.column,detail:`${r.label} — ${r.reason}`,settings}})}>Review affected records</button>}{plot&&<button type="button" className="secondary" aria-expanded={graphId===r.id} onClick={()=>setGraphId(graphId===r.id?'':r.id)}>{graphId===r.id?'Hide graph':'View graph'}</button>}</div>{plot&&graphId===r.id&&<ValuePlot plot={plot} onPick={row=>{setPicked(row);setReviewedOnly(false)}}/>}</article>})}</div>}
-      {kind!=='smart'&&kind!=='redundancy'&&plots.length>0&&<div className="ss-graph-picker"><label>Numerical graph <select value={graphId} onChange={e=>setGraphId(e.target.value)}><option value="">Choose a graph (optional)</option>{plots.map(p=><option key={plotKey(p)} value={plotKey(p)}>{p.column}</option>)}</select></label>{selectedPlot&&<ValuePlot plot={selectedPlot} onPick={row=>{setPicked(row);setReviewedOnly(false)}}/>}</div>}
+      {kind==='missing'&&<VariableIssueReview file={file} sheet={sheet} disabled={cleaningBusy} onResolve={onResolve}/>}
+      {kind==='smart'&&<div className="ss-smart-list">{smartRules.length===0?<p>No additional suggestions found. Structural checks still apply.</p>:smartRules.map(r=>{const key=currentRuleKey(r.id);const plot=report.smart_plots.find(p=>p.id===r.id);return <article key={r.id} className="ss-finding"><div className="ss-finding-header"><div><strong>{r.column}: {r.label}</strong><p>{r.reason}</p><small>{r.flagged} values flagged; a suggestion is not proof of an error</small></div><span className={`ss-finding-status ${reviewed(key)?'accepted':''}`}>{reviewed(key)?'Accepted':'Suggested'}</span></div><div className="ss-actions">{reviewed(key)?<button type="button" className="secondary" onClick={()=>onUnaccept(key)}>Reopen</button>:<button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>onAccept(key,`Accept suggested rule: ${r.column} · ${r.label}`)}>Keep as valid</button>}{r.flagged>0&&<button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>setExpandedSmart(v=>v===r.id?'':r.id)}>{expandedSmart===r.id?'Hide flagged records':'Review & correct values'}</button>}{plot&&<button type="button" className="secondary" aria-expanded={graphId===r.id} onClick={()=>setGraphId(graphId===r.id?'':r.id)}>{graphId===r.id?'Hide graph':'View graph'}</button>}</div>{expandedSmart===r.id&&<SmartRuleReview file={file} sheet={sheet} disabled={cleaningBusy} onResolve={onResolve} scope={{type:'smart',column:r.column,detail:`${r.label} — ${r.reason}`,settings}}/>}{plot&&graphId===r.id&&<ValuePlot plot={plot} onPick={row=>{setPicked(row);setReviewedOnly(false)}}/>}</article>})}</div>}
+      {kind!=='smart'&&kind!=='redundancy'&&kind!=='missing'&&plots.length>0&&<div className="ss-graph-picker"><label>Numerical graph <select value={graphId} onChange={e=>{const next=e.target.value;setGraphId(next);if(kind==='outliers'){setOutlierColumn(next||'all');setPicked(null);setChecked([]);setReviewedOnly(false)}}}><option value="">Choose a graph (optional)</option>{plots.map(p=><option key={plotKey(p)} value={plotKey(p)}>{p.column}</option>)}</select></label>{selectedPlot&&<ValuePlot plot={selectedPlot} onPick={row=>{setPicked(row);setReviewedOnly(false)}}/>}</div>}
+      {kind==='outliers'&&<section className="ss-bulk-review" aria-label="Review unusual values by variable">
+        <div className="ss-bulk-header"><div><h4>Review by variable</h4><p>Mark all detected unusual values for a variable as valid without modifying their numbers.</p></div>
+          <button type="button" className="secondary" disabled={cleaningBusy||outlierRows.every(f=>reviewed(findingKey(f)))||outlierLimited} onClick={()=>acceptBulk(outlierRows,'all variables')}>Keep all unusual values as valid</button>
+        </div>
+        <div className="ss-graph-picker" style={{marginBottom:12}}>
+          <label>Filter review by variable
+            <select value={outlierColumn} onChange={e=>changeOutlierColumn(e.target.value)}>
+              <option value="all">All variables ({report.counts.outliers} detected)</option>
+              {outlierGroups.map(g=><option value={g.column} key={g.column}>{g.column} ({g.rawCount} detected)</option>)}
+            </select>
+          </label>
+          <p className="ss-caution">Changes the review list and chart only; no dataset values are changed.</p>
+        </div>
+        {outlierLimited&&<p className="ss-bulk-warning" role="status">The scan returned only {outlierRows.length} of {report.counts.outliers} unusual-value findings. Bulk approval is disabled where not all findings are loaded; you can still review the displayed findings individually.</p>}
+        {outlierGroups.length===0?<p className="ss-empty">No unusual values detected.</p>:<div className="ss-bulk-groups">
+          {outlierGroups.filter(g=>outlierColumn==='all'||g.column===outlierColumn).map(g=><div key={g.column} className="ss-bulk-group"><div><strong>{g.column}</strong><small>{g.acceptedCount} reviewed · {g.pending} awaiting review · {g.rawCount} detected{g.limited?' (partially loaded)':''}</small></div>
+            <button type="button" className="secondary" disabled={cleaningBusy||g.pending===0||g.limited} onClick={()=>acceptBulk(g.found,g.column)}>Keep all as valid</button>
+          </div>)}
+        </div>}
+        {lastBulk&&<div className="ss-bulk-undo"><span>Bulk review applied: {lastBulk.label} ({lastBulk.keys.length} findings).</span><button type="button" className="secondary" onClick={undoBulk}>Undo last bulk review</button></div>}
+        <p className="ss-caution">Reviewed findings remain in raw counts. Reopen individual records with “Reviewed only”. Bulk approval applies to the findings from the current scan, not to future data uploads.</p>
+      </section>}
       {kind==='duplicates'&&<button className="secondary" type="button" onClick={onDuplicates}>Open complete duplicate groups</button>}
-      {kind!=='smart'&&<><div className="ss-results-top"><strong>Records to review</strong><span>{visible.length} displayed of {report.counts[kind]} raw findings{report.counts[kind]>rows.length?' (scan limited)':''}</span></div>
+      {kind!=='smart'&&kind!=='missing'&&<><div className="ss-results-top"><strong>Records to review</strong><span>{visible.length} displayed · {rows.length} loaded of {displayedRawCount} detected{displayedRawCount>rows.length?' (scan limited)':''}{kind==='outliers'&&outlierColumn!=='all'?` · ${outlierColumn}`:''}</span></div>
       {picked!==null&&<button type="button" className="secondary" onClick={()=>setPicked(null)}>Clear record {picked} filter</button>}
-      {visible.length>0&&<div className="ss-actions"><button className="secondary" type="button" disabled={!checked.length||cleaningBusy} onClick={()=>onResolve({action:'remove_rows',column:'',row:checked.join(','),scope:scope()})}>Remove {checked.length} selected records…</button><button className="secondary" type="button" disabled={cleaningBusy} onClick={()=>onResolve({action:'remove_affected',column:'',scope:scope()})}>Review all affected records…</button></div>}
-      <div className="ss-findings-scroll">{visible.map((f,i)=>{const key=findingKey(f),isReviewed=reviewed(key);return <article key={`${key}:${i}`} className={`ss-finding ${isReviewed?'is-reviewed':''}`}><div className="ss-finding-header"><div><div className="ss-finding-tag">{f.row===null?'Column finding':`Record ${f.row}`} · <strong>{f.column}</strong></div><p>{f.detail}</p>{f.value!==null&&<small>Observed value: <strong>{f.value}</strong></small>}</div><span className={`ss-finding-status ${isReviewed?'accepted':''}`}>{isReviewed?'Accepted':'Needs review'}</span></div><div className="ss-actions">{f.row!==null&&<label className="ss-select-row"><input type="checkbox" checked={checked.includes(f.row)} onChange={e=>setChecked(old=>e.target.checked?[...new Set([...old,f.row!])]:old.filter(r=>r!==f.row))}/> Select row</label>}{isReviewed?<button type="button" className="secondary" onClick={()=>onUnaccept(key)}>Reopen</button>:<><button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>keep(f)}>Keep as valid</button><button type="button" className="primary" disabled={cleaningBusy} onClick={()=>resolve(f)}>{f.type==='redundancy'?'Review column removal':'Resolve issue'}</button></>}{f.row!==null&&!isReviewed&&<button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>onResolve({action:'remove_rows',column:f.column,row:String(f.row),scope:scope(f)})}>Remove row…</button>}</div></article>})}{visible.length===0&&<p className="ss-empty">{reviewedOnly?'No reviewed findings in this category.':'No unreviewed findings in the displayed scan.'}</p>}</div>
+      {visible.length>0&&<div className="ss-actions"><button className="secondary" type="button" disabled={!checked.length||cleaningBusy} onClick={()=>onResolve({action:'remove_rows',column:'',row:checked.join(','),scope:scope()})}>Remove {checked.length} selected records…</button><button className="secondary" type="button" disabled={cleaningBusy} onClick={()=>onResolve({action:'remove_affected',column:kind==='outliers'&&outlierColumn!=='all'?outlierColumn:'',scope:scope()})}>Review all affected records…</button></div>}
+      <div className="ss-findings-scroll">{visible.map((f,i)=>{const key=findingKey(f),isReviewed=reviewed(key);return <article key={`${key}:${i}`} className={`ss-finding ${isReviewed?'is-reviewed':''}`}><div className="ss-finding-header"><div><div className="ss-finding-tag">{f.row===null?'Column finding':`Record ${f.row}`} · <strong>{f.column}</strong></div><p>{f.detail}</p>{f.value!==null&&<small>Observed value: <strong>{f.value}</strong></small>}</div><span className={`ss-finding-status ${isReviewed?'accepted':''}`}>{isReviewed?'Accepted':'Needs review'}</span></div><div className="ss-actions">{f.row!==null&&<label className="ss-select-row"><input type="checkbox" checked={checked.includes(f.row)} onChange={e=>setChecked(old=>e.target.checked?[...new Set([...old,f.row!])]:old.filter(r=>r!==f.row))}/> Select row</label>}{isReviewed?<button type="button" className="secondary" onClick={()=>onUnaccept(key)}>Reopen</button>:<><button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>keep(f)}>Keep as valid</button><button type="button" className="primary" disabled={cleaningBusy} onClick={()=>resolve(f)}>{f.type==='redundancy'?'Review column removal':'Resolve issue'}</button></>}{f.row!==null&&!isReviewed&&<button type="button" className="secondary" disabled={cleaningBusy} onClick={()=>onResolve({action:'remove_rows',column:f.column,row:String(f.row),scope:scope(f)})}>Remove row…</button>}</div></article>})}{visible.length===0&&<p className="ss-empty">{reviewedOnly?'No reviewed findings match these filters.':'No unreviewed findings are loaded for these filters. The scan may have returned only a subset of detected findings.'}</p>}</div>
       <p className="ss-caution">Keep as valid records a review decision and leaves the data unchanged. Counts remain visible in the raw scan. Review flags are not proof of errors.</p></>}
     </>}
    </div>

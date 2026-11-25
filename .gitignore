@@ -40,3 +40,21 @@ Thumbs.db
 *.xls
 *.xlsm
 *.xlsb
+
+# StatStudio development backups
+backup-*/
+statstudio_backups/
+stat-studio-*-backups/
+*.backup
+*.backup-*
+*.bak
+
+# Temporary audit files
+StatStudio_Structure.txt
+StatStudio_Source_Audit.zip
+
+# R temporary files
+.Rhistory
+.RData
+.Ruserdata
+

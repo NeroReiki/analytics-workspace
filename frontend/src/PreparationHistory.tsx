@@ -12,6 +12,7 @@ type Props = {
   view: View; onViewChange: (view: View) => void;
   busy: boolean; accepted: ReviewDecision[];
   onUnaccept: (key: string) => void;
+  onClearAccepted: () => void;
   onRemove: (index: number) => Promise<void>; onReset: () => Promise<void>;
   children: ReactNode;
 }
@@ -29,7 +30,7 @@ function exportDecisions(decisions: ReviewDecision[]) {
   document.body.appendChild(a); a.click(); a.remove(); window.setTimeout(()=>URL.revokeObjectURL(url),30000)
 }
 
-export default function PreparationHistory({file,original,sheet,history,cursor,currentRows,originalRows,currentColumns,view,onViewChange,busy,accepted,onUnaccept,onRemove,onReset,children}:Props) {
+export default function PreparationHistory({file,original,sheet,history,cursor,currentRows,originalRows,currentColumns,view,onViewChange,busy,accepted,onUnaccept,onClearAccepted,onRemove,onReset,children}:Props) {
   const applied = history.slice(0,cursor)
   const latest = applied.length ? applied[applied.length - 1] : null
   return <div className="prep-history">
@@ -63,7 +64,12 @@ export default function PreparationHistory({file,original,sheet,history,cursor,c
       <section className="ss-review-decisions" aria-label="Accepted findings">
         <div className="ss-issues-head"><div><h3>Kept as valid</h3><p>Reviewed findings you chose to keep. These decisions do not change the data.</p></div><span className="ss-count">{accepted.length} accepted</span></div>
         {accepted.length ? <div className="ss-accepted-list">{accepted.map(d=><div className="ss-accepted-entry" key={d.key}><div><strong>{d.label}</strong><small>{new Date(d.at).toLocaleString()}</small></div><button type="button" className="secondary" disabled={busy} title="Reopen this finding" aria-label={`Reopen finding: ${d.label}`} onClick={()=>onUnaccept(d.key)}>×</button></div>)}</div> : <p className="ss-empty">No findings marked as valid.</p>}
-        <button type="button" className="secondary" disabled={!accepted.length || busy} onClick={()=>exportDecisions(accepted)}>Download review decisions CSV</button>
+        <div className="clean-buttons">
+          <button type="button" className="secondary" disabled={!accepted.length || busy} onClick={()=>exportDecisions(accepted)}>Download review decisions CSV</button>
+          <button type="button" className="secondary" disabled={!accepted.length || busy} onClick={()=>{
+            if(window.confirm(`Remove all ${accepted.length} kept-as-valid review decisions?\n\nThis reopens the corresponding findings for review. It does NOT change the underlying dataset or undo cleaning operations.`)) onClearAccepted()
+          }}>Clear all reviewed findings</button>
+        </div>
       </section>
       <CleaningHistory file={file} original={original} sheet={sheet} history={history} cursor={cursor} busy={busy} onRemove={onRemove} onReset={onReset}/>
     </section>}

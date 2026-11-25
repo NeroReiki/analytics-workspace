@@ -3,3 +3,13 @@
 .qv-smart{margin:18px 0}.qv-smart-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.qv-smart-rule{border:1px solid #d7e2ec;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}.qv-smart-rule p{margin:0;font-size:.85rem;line-height:1.5}.qv-smart-rule b{font-size:.9rem}.qv-smart-rule span{font-size:.85rem}.qv-smart-rule button{align-self:flex-start;margin-top:auto}
 
 .qv-smart-expanded{grid-column:1 / -1}.qv-smart-rule .qv-graph-toggle{background:#edf7fa;border:1px solid #b8dce5;color:#14657e;border-radius:8px;padding:8px 13px;font:inherit;font-size:.85rem;font-weight:600;cursor:pointer}.qv-graph-toggle:hover{background:#dceff4}.qv-graph-toggle:focus-visible{outline:2px solid #147b97;outline-offset:3px}.qv-expanded-chart{min-width:0;margin-top:6px}.qv-expanded-chart .qv-plot{background:#f8fbfd}.qv-expanded-chart svg{max-height:420px}
+
+/* Unusual-value bulk review (frontend only; source values remain unchanged) */
+.ss-bulk-review{border:1px solid #c7e4e3;border-radius:14px;background:#f7fcfc;padding:16px;margin:15px 0;display:grid;gap:12px}
+.ss-bulk-header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.ss-bulk-header h4{margin:0 0 5px;font-size:16px}.ss-bulk-header p{margin:0;color:#52657b;font-size:13px}
+.ss-bulk-groups{display:grid;gap:8px}.ss-bulk-group{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:#fff;border:1px solid #dbe8eb;border-radius:10px;flex-wrap:wrap}
+.ss-bulk-group>div{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.ss-bulk-group small{color:#64748b;font-size:12px}
+.ss-bulk-undo{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;background:#eaf7f5;border-radius:10px;padding:10px;font-size:13px}
+.ss-bulk-warning{background:#fff4df;color:#794b00;border:1px solid #f2d5a0;padding:10px;border-radius:9px;margin:0;font-size:13px}
+.ss-bulk-review .ss-caution{font-size:12px;margin:0;color:#52657b}

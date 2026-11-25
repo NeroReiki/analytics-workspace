@@ -6,6 +6,7 @@ import CleaningWorkspace from './CleaningWorkspace'
 import PreparationHistory from './PreparationHistory'
 import StatisticalStudio from './StatisticalStudio'
 import type {ReviewDecision} from './QualityCentre'
+import {parseReviewKey} from './CleaningReview'
 import { requestCleaning } from './CleaningStudio'
 import TransformationStudio, {requestTransformation} from './TransformationStudio'
 import type {TransformRequest} from './TransformationStudio'
@@ -367,8 +368,24 @@ export default function App() {
       setSortBy(''); setFilterColumn(''); setFilterValue('')
       setPageResult(null); setPage(1); setRowsError(''); setLoadingRows(false)
       setDuplicates(null); setDuplicatePage(1); setDuplicateError(''); setLoadingDuplicates(false)
-      if(targetCursor!==undefined) setHistoryCursor(targetCursor)
-      else if(entry){setHistory([...history.slice(0,historyCursor),entry]);setHistoryCursor(historyCursor+1);setAccepted([])}
+      if(targetCursor!==undefined) {setHistoryCursor(targetCursor);setAccepted([])}
+      else if(entry){setHistory([...history.slice(0,historyCursor),entry]);setHistoryCursor(historyCursor+1);
+        // V14: retain reviews only when their finding scope remains valid.
+        if (request && 'kind' in request) {
+          const op = request.options.operation;
+          const changedColumn = request.options.column;
+          const additive = ['duplicate_column','calculate','conditional'].includes(op);
+          const columnOnly = ['convert','rename','remove_column'].includes(op);
+          if (entry.rowsBefore === entry.rowsAfter && (additive || columnOnly)) {
+            setAccepted(previous => previous.filter(decision => {
+              const finding = parseReviewKey(decision.key);
+              if (!finding) return false;
+              // Dataset-wide findings can change when the column set changes.
+              if (!['missing','smart','inconsistency','outliers','custom'].includes(finding.kind)) return false;
+              return !!finding.column && (additive || finding.column !== changedColumn);
+            }));
+          } else setAccepted([]);
+        } else if (request && 'action' in request && ['remove_rows','remove_record','remove_affected','missing_remove','duplicate_group','duplicate_first','duplicate_last','drop_column','issue_columns','issue_groups_all'].includes(request.action)) setAccepted([])}
       else {setHistory([]);setHistoryCursor(0)}
       setActiveTab(request && 'kind' in request ? 'transform' : 'quality')
     } finally {
@@ -586,12 +603,12 @@ export default function App() {
               </div>
               <div className="ss6-overview-panels">
                 <section className="ss6-panel"><h3>Dataset structure</h3><p className="muted">Automatically detected column types</p>
-                  <div className="ss6-type-list">{([['Numeric',Math.max(0,analysis.overview.numeric_columns-yearColumns.length)],['Year',yearColumns.length],['Categorical',analysis.overview.categorical_columns],['Date',analysis.overview.date_columns],['Logical',analysis.overview.logical_columns]] as const).filter(([_,n])=>n>0).map(([label,value])=><div key={label}><b>{num(value,0)}</b><span>{label}</span></div>)}</div>
+                  <div className="ss6-type-list">{([['Numeric',Math.max(0,analysis.overview.numeric_columns-yearColumns.length)],['Date (Year)',yearColumns.length],['Categorical',analysis.overview.categorical_columns],['Date',analysis.overview.date_columns],['Logical',analysis.overview.logical_columns]] as const).filter(([_,n])=>n>0).map(([label,value])=><div key={label}><b>{num(value,0)}</b><span>{label}</span></div>)}</div>
                   <div className="ss6-structure-footer">All measures come from the current working worksheet. Year and identifier columns may need separate handling for statistical analysis.</div>
                 </section>
                 <section className="ss6-panel"><div className="ss6-panel-heading"><div><h3>Column inventory</h3><p className="muted">Types and missing values at a glance</p></div><strong>{analysis.column_quality.length} fields</strong></div>
-                  <div className="ss6-columns">{analysis.column_quality.slice(0,8).map((col,index)=><div className="ss6-column" key={`${col.column}-${index}`}><div><strong>{col.column??col.name}</strong><small>{yearColumns.includes(col.column??col.name??'')?'Year':col.type}</small></div><span>{num(col.missing,0)} missing</span></div>)}</div>
-                  {analysis.column_quality.length>8 && <details className="ss6-more-columns"><summary>Show {analysis.column_quality.length-8} more columns</summary><div className="ss6-columns">{analysis.column_quality.slice(8).map((col,index)=><div className="ss6-column" key={`${col.column}-${index}`}><div><strong>{col.column??col.name}</strong><small>{yearColumns.includes(col.column??col.name??'')?'Year':col.type}</small></div><span>{num(col.missing,0)} missing</span></div>)}</div></details>}
+                  <div className="ss6-columns">{analysis.column_quality.slice(0,8).map((col,index)=><div className="ss6-column" key={`${col.column}-${index}`}><div><strong>{col.column??col.name}</strong><small>{yearColumns.includes(col.column??col.name??'')?'Date (Year)':col.type}</small></div><span>{num(col.missing,0)} missing</span></div>)}</div>
+                  {analysis.column_quality.length>8 && <details className="ss6-more-columns"><summary>Show {analysis.column_quality.length-8} more columns</summary><div className="ss6-columns">{analysis.column_quality.slice(8).map((col,index)=><div className="ss6-column" key={`${col.column}-${index}`}><div><strong>{col.column??col.name}</strong><small>{yearColumns.includes(col.column??col.name??'')?'Date (Year)':col.type}</small></div><span>{num(col.missing,0)} missing</span></div>)}</div></details>}
                 </section>
               </div>
             </div>}
@@ -643,6 +660,7 @@ export default function App() {
               view={historyView} onViewChange={setHistoryView}
               busy={analyzing} accepted={accepted}
               onUnaccept={key=>setAccepted(old=>old.filter(x=>x.key!==key))}
+              onClearAccepted={()=>setAccepted([])}
               onRemove={index=>removeHistoryChange(index)} onReset={async()=>{await updateWorking(null);setAccepted([])}}>
             <div className="analytics-pane prep-data-table">
               <div className="prep-source-switch" role="group" aria-label="Dataset version">
@@ -667,7 +685,7 @@ export default function App() {
             </div>
             </PreparationHistory>}
 
-            {activeTab === 'statistical' && file && <StatisticalStudio file={file} sheet={selectedSheet} rowCount={analysis.overview.total_rows} columns={(preview.columns ?? []).map(c=>({name:c.name??c.column??'',type:c.type,unique:analysis.column_quality.find(q=>(q.column??q.name)===(c.name??c.column))?.unique??analysis.column_quality.find(q=>(q.column??q.name)===(c.name??c.column))?.unique_values,missing:c.missing})).filter(c=>c.name)} initialColumn={exploreColumn||undefined} initialMetric={exploreMetric||undefined} />}
+            {activeTab === 'statistical' && file && <StatisticalStudio file={file} sheet={selectedSheet} rowCount={analysis.overview.total_rows} columns={(preview.columns ?? []).map(c=>({name:c.name??c.column??'',type:yearColumns.includes(c.name??c.column??'')?'year':c.type,unique:analysis.column_quality.find(q=>(q.column??q.name)===(c.name??c.column))?.unique??analysis.column_quality.find(q=>(q.column??q.name)===(c.name??c.column))?.unique_values,missing:c.missing})).filter(c=>c.name)} initialColumn={exploreColumn||undefined} initialMetric={exploreMetric||undefined} />}
             {activeTab === 'transform' && file && <TransformationStudio file={file} sheet={selectedSheet} columns={(preview.columns ?? []).map(c=>({name:c.name??c.column??'',type:c.type})).filter(c=>c.name)} busy={analyzing} onApply={request=>updateWorking(request)} />}
 
             {activeTab === 'quality' && file && originalFile && <CleaningWorkspace
@@ -677,6 +695,8 @@ export default function App() {
               dirty={dirty} history={history} cursor={historyCursor} busy={analyzing}
               onApply={request=>updateWorking(request)} onReset={async()=>{await updateWorking(null);setAccepted([])}}
               accepted={accepted} onAccept={(key,label)=>setAccepted(old=>old.some(a=>a.key===key)?old:[...old,{key,label,at:new Date().toISOString()}])} onUnaccept={key=>setAccepted(old=>old.filter(a=>a.key!==key))}
+              onAcceptMany={decisions=>setAccepted(old=>{const existing=new Set(old.map(x=>x.key));const at=new Date().toISOString();return [...old,...decisions.filter(x=>!existing.has(x.key)).map(x=>({...x,at}))]})}
+              onUnacceptMany={keys=>setAccepted(old=>{const removing=new Set(keys);return old.filter(x=>!removing.has(x.key))})}
               onDuplicates={()=>{if(!analyzing)setActiveTab('duplicates')}} />}
 
             {activeTab === 'duplicates' && <div className="analytics-pane"><button className="secondary" onClick={() => setActiveTab('quality')}>← Back to Data Cleaning</button>

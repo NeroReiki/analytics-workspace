@@ -27,11 +27,20 @@
   if(!nrow(df) || !ncol(df))stop('Input worksheet must have records and columns.')
   if(op=='rename') { .tr_col(df,col); target<-.tr_new(df,target);names(df)[names(df)==col]<-target;label<-paste('Rename',col,'to',target) }
   else if(op=='remove_column') { .tr_col(df,col);if(ncol(df)==1)stop('Cannot remove the last column.');df[[col]]<-NULL;label<-paste('Remove',col) }
+  else if(op=='duplicate_column') { .tr_col(df,col);target<-.tr_new(df,target);df[[target]]<-df[[col]];label<-paste('Duplicate',col,'as',target) }
   else if(op=='convert') {
-    .tr_col(df,col); if(!value %in% c('numeric','text','date','logical'))stop('Select a supported type.')
+    .tr_col(df,col); if(!value %in% c('numeric','text','categorical','date','logical'))stop('Select a supported type.')
     x<-df[[col]];empty<-is.na(x)|(is.character(x)&!nzchar(trimws(x))); raw<-as.character(x)
     if(value=='numeric') {if(inherits(x,c('Date','POSIXt')))stop('Convert dates to text first.'); z<-suppressWarnings(as.numeric(raw)); if(any(!empty & !is.finite(z)))stop('Some values are not valid numbers.')}
     else if(value=='text') z<-raw
+    else if(value=='categorical') {
+      # Explicit labels distinguish year categories from automatic year detection.
+      z<-raw
+      observed<-raw[!empty]
+      if(grepl('^(year|tahun|fiscal[ _-]?year|reporting[ _-]?year)([ _-].*)?$',col,ignore.case=TRUE)&&length(observed)&&all(grepl('^[0-9]{4}$',observed))&&all(as.numeric(observed)>=1800&as.numeric(observed)<=2200)) z[!empty]<-paste('Year',observed)
+      # Keep actual dates as text category labels, not numeric Excel serials.
+      if(inherits(x,'POSIXt')) z<-format(x,'%Y-%m-%d %H:%M:%S',tz='UTC')
+    }
     else if(value=='logical') {txt<-tolower(trimws(raw));if(any(!empty & !txt %in% c('true','false','1','0')))stop('Values must be TRUE/FALSE or 1/0.'); z<-txt %in% c('true','1')}
     else {if(inherits(x,'POSIXt'))stop('Convert timestamps to text first.');z<-suppressWarnings(as.Date(raw,'%Y-%m-%d'));if(any(!empty & (is.na(z)|format(z,'%Y-%m-%d')!=raw)))stop('Use valid YYYY-MM-DD dates.')}
     z[empty]<-NA;df[[col]]<-z;label<-paste('Convert',col,'to',value)
@@ -102,7 +111,7 @@
   if(anyDuplicated(names(df)))stop('Duplicate column names are not supported.')
   if(nrow(df)>250000L||ncol(df)>500L)stop('Transformed dataset exceeds safety limits (250,000 rows or 500 columns).')
   row.names(df)<-NULL
-  list(data=df,report=list(status='ok',label=label,affected=if(op %in% c('rename','remove_column','convert','calculate','conditional','pivot_wider','pivot_longer')) max(1L,abs(ncol(df)-cb)) else max(1L,abs(nrow(df)-before)),unit=if(op %in% c('rename','remove_column','convert','calculate','conditional'))'columns' else 'rows',rows_before=before,rows_after=nrow(df),columns_before=cb,columns_after=ncol(df),changes=list(list(row=0L,before=paste(before,'rows x',cb,'columns'),after=paste(nrow(df),'rows x',ncol(df),'columns'))),sample=lapply(head(seq_len(nrow(df)),8),function(i) as.list(df[i,,drop=FALSE]))))
+  list(data=df,report=list(status='ok',label=label,affected=if(op %in% c('rename','remove_column','duplicate_column','convert','calculate','conditional','pivot_wider','pivot_longer')) max(1L,abs(ncol(df)-cb)) else max(1L,abs(nrow(df)-before)),unit=if(op %in% c('rename','remove_column','duplicate_column','convert','calculate','conditional'))'columns' else 'rows',rows_before=before,rows_after=nrow(df),columns_before=cb,columns_after=ncol(df),changes=list(list(row=0L,before=paste(before,'rows x',cb,'columns'),after=paste(nrow(df),'rows x',ncol(df),'columns'))),sample=lapply(head(seq_len(nrow(df)),8),function(i) as.list(df[i,,drop=FALSE]))))
 }
 `%||%` <- function(x,y) if(is.null(x)||!length(x))y else x
 api <- plumber::pr_post(api,'/excel/transform',function(req,res){

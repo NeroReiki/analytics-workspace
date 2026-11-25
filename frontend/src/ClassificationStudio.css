@@ -68,3 +68,21 @@
 .sr20-significant{font-weight:700;color:#0e857b;}
 .sr20-significance-summary{font-weight:600;font-size:13px;line-height:1.6;margin-top:10px;}
 @media(max-width:600px){.sr20-auto-reduce{padding:12px}.sr20-table-scroll{overflow-x:auto}}
+
+/* StatStudio V12 - align numerical and categorical analysis controls. */
+.sr12-grid { align-items: start; }
+.sr12-grid > label, .sr12-grid > .sr12-field { justify-content: flex-start; min-width: 0; }
+.sr12-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.sr12-grid select, .sr12-field > select,
+.sr12-field > input[type="number"], .sr12-field > input[type="text"] {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  min-height: 42px;
+  margin: 0;
+  padding: 9px 10px;
+  font: inherit;
+  line-height: 1.25;
+}

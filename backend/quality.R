@@ -3,7 +3,7 @@
   matched_rows <- integer()
   types <- c("missing", "duplicates", "outliers", "redundancy", "inconsistency", "invalid", "smart")
   counts <- setNames(integer(length(types)), types)
-  findings <- list(); cap <- 200L
+  findings <- list(); cap <- 5000L
   plots <- list(); validation_plots <- list(); smart_plots <- list(); smart_rules <- list()
   plot_data <- function(v, flagged, lo, hi, center, column, rule) {
     valid <- which(is.finite(v)); ordinary <- setdiff(valid, flagged)
