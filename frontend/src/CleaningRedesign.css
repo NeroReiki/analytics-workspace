@@ -101,3 +101,18 @@
 .ssv-filter-actions{margin-top:10px}
 .ssv-filter-actions .ssv-filter-apply{background:#087e89;border-color:#087e89;color:white}
 .ssv-filter-notice{display:block;font-size:11px;color:#5c7988;margin:6px 0}
+
+/* Interactive outlier chart controls and full-dataset drill-down */
+.ssv-chart-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 0;color:#526878;font-size:.8rem}
+.ssv-chart-controls label{display:flex;gap:8px;align-items:center;font-weight:600;color:#173d54}
+.ssv-chart-controls select{border:1px solid #c8dce4;border-radius:7px;padding:5px 12px;background:#fff;color:#173d54}
+.ssv-interactive-chart{max-height:480px;min-height:250px}
+.ssv-chart-target{cursor:pointer;outline:none}
+.ssv-chart-target:focus-visible{outline:2px solid #087f83;outline-offset:2px}
+.ssv-chart-metrics{display:flex;flex-wrap:wrap;gap:10px 24px;background:#f3f9fa;border:1px solid #d6e6e9;border-radius:9px;padding:12px;margin:10px 0;font-size:.8rem;color:#526878}
+.ssv-chart-metrics strong{display:block;color:#173d54;margin-top:4px;font-size:.92rem}
+.ssv-chart-details{scroll-margin-top:24px;border:1px solid #cde1e3;border-radius:9px;padding:12px;margin-top:16px;color:#173d54}
+.ssv-chart-details p{font-size:.8rem;color:#526878;margin:8px 0 12px}
+
+/* Chart-to-record navigation: retain the flagged cell colour and highlight the located row. */
+.ssv-table-scroll tr.ssv-located-row td{background:#e2f5f1;box-shadow:inset 0 2px #0d9488,inset 0 -2px #0d9488}.ssv-table-scroll tr.ssv-located-row td.ssv-flagged-cell{background:#ffe4e7}.ssv-located-label{display:block;color:#087f83;font-size:.68rem;font-weight:750;margin-top:3px}.ssv-table-scroll tr.ssv-located-row{scroll-margin-block:42px}

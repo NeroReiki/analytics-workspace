@@ -625,6 +625,37 @@ api <- plumber::pr_post(api,"/excel/clean/ui",function(req,res,sheet="",view="va
     options <- lapply(seq_along(freq),function(i)list(key=names(freq)[i],label=if(names(freq)[i]=="__MISSING__")"(Missing)" else substring(names(freq)[i],3L),count=as.integer(freq[i])))
     return(list(status="ok",options=options,truncated=total>100L))
   }
+  # Read-only chart queries: full numeric population, paginated record drill-down.
+  if(view=="chart"){
+    if(!column %in% names(df))stop("Choose a numeric variable.")
+    x <- df[[column]]
+    if(!is.numeric(x)||inherits(x,c("Date","POSIXt")))stop("Choose a numeric variable.")
+    good <- which(is.finite(x)); v <- x[good]
+    k <- suppressWarnings(as.integer(filter_value))
+    if(length(k)!=1L||is.na(k)||!k %in% c(6L,8L,12L,16L,20L))stop("Invalid histogram bin count.")
+    o <- .ssv_outlier(x,method,t)
+    if(!length(good))return(list(status="ok",total_valid=0L,bins=list(),plot=o,record=NULL))
+    a <- min(v); b <- max(v)
+    edges <- if(a==b)c(a,b) else unique(seq(a,b,length.out=k+1L))
+    k <- length(edges)-1L
+    ix <- if(a==b)rep.int(1L,length(v)) else findInterval(v,edges,rightmost.closed=TRUE,all.inside=TRUE)
+    flag <- good %in% o$ids
+    totals <- tabulate(ix,nbins=k); flagged <- tabulate(ix[flag],nbins=k)
+    bins <- lapply(seq_len(k),function(j)list(index=j,lower=edges[j],upper=edges[j+1L],count=totals[j],flagged=flagged[j]))
+    regular <- v[!flag]
+    o$whiskerLow <- if(length(regular))min(regular) else a
+    o$whiskerHigh <- if(length(regular))max(regular) else b
+    o$min <- a; o$max <- b; o$totalRows <- nrow(df)
+    o$totalValid <- length(good); o$totalFlagged <- length(o$ids)
+    o$ids <- NULL
+    chosen <- suppressWarnings(as.integer(group)); row <- suppressWarnings(as.integer(focus))
+    ids <- integer()
+    if(length(chosen)==1L&&!is.na(chosen)&&chosen>=1L&&chosen<=k)ids <- good[ix==chosen]
+    if(length(row)==1L&&!is.na(row)&&row %in% good)ids <- row
+    details <- .ssv_page(df,ids,p)
+    details$rows <- lapply(details$rows,function(r){r$flagged <- r$row %in% good[flag];r})
+    return(list(status="ok",total_valid=length(good),bins=bins,plot=o,record=details))
+  }
   if(view=="records"){
     if(kind=="redundancy"){
       if(!column %in% names(df))stop("Select a valid column.")
