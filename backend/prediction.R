@@ -149,7 +149,7 @@ api <- plumber::pr_post(api, '/excel/predict-v2', function(req,res) {
     bytes <- jsonlite::base64_dec(.st6_require(payload$workbook, 'Missing workbook data.'))
     if (length(bytes) > MAX_UPLOAD_SIZE) stop('Dataset exceeds upload limit.')
     sheet <- .st6_require(payload$sheet, 'Select a worksheet.')
-    frame <- .analytics_read_workbook(list(body=bytes), sheet)
+    frame <- .studio_model_read(bytes,sheet,payload$options)
     .v5_predict(frame, payload$options, payload$inputs, payload$threshold %||% 0.5)
   }, error=function(e) {
     res$status <- 422L

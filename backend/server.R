@@ -50,6 +50,7 @@ MAX_UPLOAD_SIZE <- 20 * 1024 * 1024
 source(file.path(backend_dir, "import.R"), local = TRUE, encoding = "UTF-8")
 
 api <- pr()
+source(file.path(backend_dir, "storage.R"), local=TRUE, encoding="UTF-8")
 
 # ============================================================
 # 4. HEALTH CHECK
@@ -246,6 +247,9 @@ api <- pr_post(
   function(req, res, sheet = NULL) {
 
     upload <- req$body
+    id <- .studio_ref(upload)
+    if (!is.null(id)) return(tryCatch(.studio_profile_response(id,sheet,preview=TRUE),error=function(e){res$status<-422L;list(status="error",message=conditionMessage(e),error=conditionMessage(e))}))
+
 
     # Validate upload
     if (!is.raw(upload) || length(upload) == 0L) {
@@ -423,6 +427,9 @@ api <- pr_post(
   function(req, res, sheet = NULL) {
 
     upload <- req$body
+    id <- .studio_ref(upload)
+    if (!is.null(id)) return(tryCatch(.studio_profile_response(id,sheet,preview=FALSE),error=function(e){res$status<-422L;list(status="error",message=conditionMessage(e),error=conditionMessage(e))}))
+
 
     # --------------------------------------------------------
     # 1. VALIDATE UPLOAD
@@ -831,6 +838,8 @@ api <- plumber::pr_post(
       return(list(error = "sort_dir must be asc or desc."))
     }
 
+    id <- .studio_ref(upload)
+    if (!is.null(id)) return(tryCatch(.studio_rows(id,sheet,page,page_size,search,sort_by,sort_dir,filter_column,filter_value),error=function(e){res$status<-422L;list(error=conditionMessage(e))}))
     ext <- format
     temp_file <- tempfile(fileext = ext)
     on.exit(unlink(temp_file), add = TRUE)
@@ -956,6 +965,8 @@ api <- plumber::pr_post(
       return(list(error = "Search must be 200 characters or fewer."))
     }
 
+    id <- .studio_ref(upload)
+    if (!is.null(id)) return(tryCatch(.studio_duplicates(id,sheet,page,page_size,search),error=function(e){res$status<-422L;list(error=conditionMessage(e))}))
     ext <- format
     tmp <- tempfile(fileext = ext)
     on.exit(unlink(tmp), add = TRUE)
@@ -1069,6 +1080,8 @@ api <- plumber::pr_post(
 .chart_cache_order <- character()
 
 .chart_read <- function(upload, ext, sheet) {
+  id <- .studio_ref(upload)
+  if (!is.null(id)) return(.studio_load(id,sheet))
   temp <- tempfile(fileext = ext)
   on.exit(unlink(temp), add = TRUE)
   writeBin(upload, temp)
@@ -1230,6 +1243,14 @@ api <- plumber::pr_post(api, "/excel/values", function(req, res, sheet = "", col
   format <- .studio_format(upload)
   if (is.null(format)) { res$status <- 400L; return(list(error = "Invalid dataset format.")) }
   tryCatch({
+    id <- .studio_ref(upload)
+    if (!is.null(id)) {
+      stored <- .studio_open(id,sheet); on.exit(.studio_close(stored$con),add=TRUE)
+      i <- match(column,stored$names); if(is.na(i)) stop("Column not found.")
+      col <- .studio_names(length(stored$names))[i]
+      values <- DBI::dbGetQuery(stored$con,paste0("SELECT DISTINCT CAST(",col," AS VARCHAR) AS v FROM ",stored$table," WHERE ",col," IS NOT NULL AND CAST(",col," AS VARCHAR) <> '' ORDER BY v LIMIT 250"))$v
+      return(list(status="ok",values=values))
+    }
     df <- .chart_read(upload, format, sheet)
     if (!(column %in% names(df))) stop("Column not found.")
     values <- sort(unique(as.character(df[[column]])), na.last = NA)
@@ -1239,6 +1260,7 @@ api <- plumber::pr_post(api, "/excel/values", function(req, res, sheet = "", col
 source(file.path(backend_dir, "analytics.R"), local = TRUE, encoding = "UTF-8")
 source(file.path(backend_dir, "quality.R"), local = TRUE, encoding = "UTF-8")
 source(file.path(backend_dir, "cleaning.R"), local = TRUE, encoding = "UTF-8")
+source(file.path(backend_dir, "cleaning_disk.R"), local = TRUE, encoding = "UTF-8")
 source(file.path(backend_dir, "transformation.R"), local = TRUE, encoding = "UTF-8")
 source(file.path(backend_dir, "statistics.R"), local = TRUE, encoding = "UTF-8")
 source(file.path(backend_dir, "statistics_v2.R"), local = TRUE, encoding = "UTF-8")

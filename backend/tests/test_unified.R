@@ -1,0 +1,35 @@
+# Run from project root. Local-only smoke test; does not modify user datasets.
+backend_dir <- normalizePath('backend',winslash='/')
+api <- plumber::pr()
+source(file.path(backend_dir,'import.R'),local=TRUE,encoding='UTF-8')
+source(file.path(backend_dir,'bigdata.R'),local=TRUE,encoding='UTF-8')
+folder <- tempfile('bd_');dir.create(folder)
+tryCatch({
+  s <- list(id=basename(folder),dir=folder,name='fixture.csv',ready=TRUE,rows=4,internal='rid',revision=0,
+            columns=data.frame(name=c('category','x','y'),type=c('VARCHAR','DOUBLE','DOUBLE')),history=list())
+  con <- .bd_connect(s)
+  tryCatch({
+    DBI::dbExecute(con,'CREATE TABLE dataset(rid BIGINT, category VARCHAR, x DOUBLE, y DOUBLE)')
+    DBI::dbExecute(con,"INSERT INTO dataset VALUES (1,' A ',1,2),(2,'B',2,4),(3,'B',3,6),(4,'C',NULL,8)")
+    s$r_gate <- .bd_r_gate(s,con)
+    stopifnot(isTRUE(s$r_gate$eligible))
+    big <- s;big$rows <- 100001
+    stopifnot(!.bd_r_gate(big,con)$eligible)
+    numeric_only <- s;numeric_only$columns <- s$columns[-1,]
+    stopifnot(.bd_r_gate(numeric_only,con)$eligible)
+    v <- DBI::dbGetQuery(con,'SELECT corr(x,y) AS r FROM dataset WHERE isfinite(x) AND isfinite(y)')
+    stopifnot(abs(v$r-1)<1e-10)
+    DBI::dbExecute(con,.bd_clean_plan(con,s,'uppercase','category','')$sql)
+  },finally=.bd_disconnect(con))
+  .bd_save(s)
+  ref <- .bd_ref(s)
+  stopifnot(.studio_format(charToRaw(ref))=='.ssdb')
+  token <- tempfile(fileext='.ssdb');writeBin(charToRaw(ref),token)
+  stopifnot(identical(.studio_sheets(token),'Data'))
+  frame <- .studio_read(token,'Data');unlink(token)
+  stopifnot(nrow(frame)==4,ncol(frame)==3,is.numeric(frame$x),is.na(frame$x[4]),frame$category[1]==' A ')
+  s$revision <- 1;s$r_gate <- NULL;.bd_save(s)
+  stopifnot(inherits(try(.bd_read_ref(ref,'Data'),silent=TRUE),'try-error'))
+  stopifnot(inherits(try(.bd_read_ref(.bd_ref(s),'Data'),silent=TRUE),'try-error'))
+  cat('PASS: DuckDB R bridge, numeric-only gate, stale-reference guard and Pearson fixture\n')
+},finally=unlink(folder,recursive=TRUE))

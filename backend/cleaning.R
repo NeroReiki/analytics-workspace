@@ -1,5 +1,5 @@
 # Phase 4A: stateless, preview-first cleaning of the selected worksheet.
-.clean_missing <- function(x) is.na(x) | (is.character(x) & !is.na(x) & !nzchar(trimws(as.character(x))))
+.clean_missing <- function(x) if(is.character(x)) is.na(x) | (!is.na(x) & !nzchar(trimws(x))) else is.na(x)
 
 # Phase 4B: explicit edits only. Row numbers refer to the current worksheet order.
 .clean_show <- function(x) if (length(x) != 1L || is.na(x)) "Missing" else as.character(x)
@@ -205,18 +205,13 @@ api <- plumber::pr_post(api, "/excel/clean", function(req,res,sheet="",action=""
   tryCatch({
     if (!stage %in% c("preview","apply")) stop("Invalid cleaning stage.")
     if (!action %in% c("issue_cells","duplicate_group","issue_columns","issue_groups_all","duplicate_first","duplicate_last","missing_remove","missing_mean","missing_median","missing_mode","missing_custom","edit_cell","mark_missing","remove_record","remove_rows","remove_affected","drop_column","column_mark_missing","mark_affected_missing","invalid_numeric_to_missing","replace_category","trim_text","uppercase_text","lowercase_text","convert_numeric","convert_text","convert_logical","convert_date")) stop("Unknown cleaning action.")
+    id <- .studio_ref(req$body)
+    if(!is.null(id)){result <- .v4_apply(id,sheet,action,column,replacement,stage,row,source_value);if(!is.null(result))return(result)}
     df <- .analytics_read_workbook(req,sheet)
     plan <- .clean_plan(df,action,column,replacement,row,source_value)
     if (stage == "preview") return(plan$report)
     if (!plan$report$affected) stop("No records need this treatment.")
-    path <- tempfile(fileext=".xlsx")
-    on.exit(unlink(path),add=TRUE)
-    writexl::write_xlsx(setNames(list(plan$data),sheet),path)
-    size <- file.info(path)$size
-    if (is.na(size) || size > MAX_UPLOAD_SIZE) stop("The working Excel copy exceeds the upload limit. No changes applied.")
-    check <- as.data.frame(.studio_read(path,sheet=sheet,.name_repair="unique"),check.names=FALSE)
-    .clean_verify(plan$data,check)
-    plan$report$workbook <- jsonlite::base64_enc(readBin(path,"raw",n=as.integer(size)))
+    plan$report$workbook <- .studio_revision(plan$data,sheet)
     plan$report
   },error=function(e){res$status <- 422L;list(status="error",error=conditionMessage(e))})
 },parsers="octet",serializer=plumber::serializer_json(auto_unbox=TRUE,na="null",digits=15))
@@ -294,7 +289,7 @@ api <- plumber::pr_post(api, "/excel/clean", function(req,res,sheet="",action=""
   result
 }
 api <- plumber::pr_post(api,"/excel/clean/recommend",function(req,res,sheet="",column="",action="",row="",source_value="") {
-  tryCatch(.clean_recommend(.analytics_read_workbook(req,sheet),column,action,row,source_value),error=function(e){res$status<-422L;list(status="error",error=conditionMessage(e))})
+  tryCatch({id <- .studio_ref(req$body); if(!is.null(id)){s <- .studio_open(id,sheet);on.exit(.studio_close(s$con));return(.clean_recommend(.v4_col(s,column),column,action,row,source_value))}; .clean_recommend(.analytics_read_workbook(req,sheet),column,action,row,source_value)},error=function(e){res$status<-422L;list(status="error",error=conditionMessage(e))})
 },parsers="octet",serializer=plumber::serializer_json(auto_unbox=TRUE,na="null",digits=15))
 
 # Phase 4C: row indices are validated against the exact current working copy.
@@ -315,6 +310,9 @@ api <- plumber::pr_post(api,"/excel/clean/recommend",function(req,res,sheet="",c
 }
 api <- plumber::pr_post(api,"/excel/clean/rows",function(req,res,sheet="",page="1",scope="",selected_rows="") {
   tryCatch({
+    id <- .studio_ref(req$body)
+    if(!is.null(id) && !nzchar(scope) && !nzchar(selected_rows)) return(.studio_clean_page(id,sheet,page))
+    if(!is.null(id) && !nzchar(scope)){s <- .studio_open(id,sheet);on.exit(.studio_close(s$con));p <- suppressWarnings(as.integer(page));if(is.na(p)||p<1L)stop("Invalid page.");return(c(list(status="ok"),.v4_page(s,.clean_rows(selected_rows,.studio_count(s)),p)))}
     df <- .analytics_read_workbook(req,sheet)
     ids <- if(nzchar(scope)) .clean_affected(df,scope) else seq_len(nrow(df))
     if(nzchar(selected_rows)) ids <- intersect(ids,.clean_rows(selected_rows,nrow(df)))
@@ -324,13 +322,16 @@ api <- plumber::pr_post(api,"/excel/clean/rows",function(req,res,sheet="",page="
     list(status="ok",total=n,page=p,pages=pages,columns=as.list(names(df)),rows=lapply(shown,function(i) list(row=i,values=unname(lapply(df,function(x) .clean_show(x[i]))))))
   },error=function(e){res$status<-422L;list(status="error",error=conditionMessage(e))})
 },parsers="octet",serializer=plumber::serializer_json(auto_unbox=TRUE,na="null",digits=15))
-api <- plumber::pr_post(api,"/excel/clean/summary",function(req,res,sheet="") {
-  tryCatch({df <- .analytics_read_workbook(req,sheet); q <- .studio_quality(df,collect_details=FALSE);list(status="ok",rows=nrow(df),columns=ncol(df),counts=q$counts)},error=function(e){res$status<-422L;list(status="error",error=conditionMessage(e))})
+api <- plumber::pr_post(api,"/excel/clean/summary",function(req,res,sheet="",stage="all") {
+  tryCatch({id <- .studio_ref(req$body); if(!is.null(id))return(.v5_summary(id,sheet,stage)); df <- .analytics_read_workbook(req,sheet); q <- .studio_quality(df,collect_details=FALSE);list(status="ok",rows=nrow(df),columns=ncol(df),counts=q$counts,complete=TRUE)},error=function(e){res$status<-422L;list(status="error",error=conditionMessage(e))})
 },parsers="octet",serializer=plumber::serializer_json(auto_unbox=TRUE,na="null",digits=15))
 api <- plumber::pr_post(api,"/excel/clean/export",function(req,res,sheet="",format="xlsx") {
   tryCatch({
     if (!format %in% c("xlsx","csv")) stop("Choose Excel or CSV.")
+    id <- .studio_ref(req$body)
+    if(format=="csv" && !is.null(id)) return(list(status="ok",download_id=.studio_export(id,sheet)))
     df <- .analytics_read_workbook(req,sheet)
+    if(format=="xlsx" && nrow(df)>1048575L) stop("Excel worksheet row limit exceeded. Export CSV instead.")
     path <- tempfile(fileext=paste0(".",format)); on.exit(unlink(path),add=TRUE)
     if(format=="xlsx") {
       writexl::write_xlsx(setNames(list(df),sheet),path)
@@ -403,9 +404,11 @@ api <- plumber::pr_post(api,"/excel/clean/inspect-rows",function(req,res,sheet="
   good <- !.clean_missing(x)
   ids <- which(good)
   if(!length(ids)) return(list())
+  distinct <- unique(x[ids]); nd <- tolower(trimws(distinct)); ambiguous <- unique(nd[duplicated(nd)])
+  if(!length(ambiguous))return(list())
   norms <- tolower(trimws(x[ids]))
+  keep <- norms %in% ambiguous; ids <- ids[keep]; norms <- norms[keep]
   groups <- split(ids,factor(norms,levels=unique(norms)))
-  groups <- Filter(function(g) length(unique(x[g]))>1L,groups)
   lapply(groups,function(g){
     variants <- table(x[g]); top <- names(variants)[which.max(variants)]
     list(rows=g,standard=trimws(top),variations=length(unique(x[g])))
@@ -562,6 +565,7 @@ api <- plumber::pr_post(api,"/excel/clean/inspect-rows",function(req,res,sheet="
 }
 api <- plumber::pr_post(api,"/excel/clean/ui",function(req,res,sheet="",view="variables",kind="missing",column="",group="",page="1",rule_op="",rule_value="",method="iqr",threshold="1.5",focus="",filter_value="__ALL__",column_filters="{}",filter_column="",filter_search=""){
  tryCatch({
+  id <- .studio_ref(req$body); if(!is.null(id))return(.v4_ui(id,sheet,view,kind,column,group,page,rule_op,rule_value,method,threshold,focus,filter_value,column_filters,filter_column,filter_search))
   df <- .analytics_read_workbook(req,sheet)
   p <- suppressWarnings(as.integer(page));t <- suppressWarnings(as.numeric(threshold))
   if(is.na(p)||p<1L||!method %in% c("iqr","zscore")||!is.finite(t)||t<=0||t>20)stop("Invalid review settings.")
@@ -687,7 +691,7 @@ api <- plumber::pr_post(api,"/excel/clean/ui",function(req,res,sheet="",view="va
  },error=function(e){res$status<-422L;list(status="error",error=conditionMessage(e))})
 },parsers="octet",serializer=plumber::serializer_json(auto_unbox=TRUE,na="null",digits=15))
 
-.ssv_issue_plan <- function(df,action,column,replacement,row,source_value) {
+.ssv_issue_plan <- function(df,action,column,replacement,row,source_value,ids_override=NULL) {
   obj <- jsonlite::fromJSON(source_value,simplifyVector=FALSE)
   if(!is.list(obj))stop("Invalid treatment request.")
   before <- nrow(df);before_cols <- ncol(df)
@@ -765,14 +769,14 @@ api <- plumber::pr_post(api,"/excel/clean/ui",function(req,res,sheet="",view="va
   strategy <- as.character(obj$method)
   if(!strategy %in% c("missing","median","mean","mode","custom","standard","trim","upper","lower","proper"))stop("Invalid correction method.")
   if(!column %in% names(df))stop("Choose a valid variable.")
-  ids <- .ssv_issue_ids(df,kind,column,group,op,value)
-  if(kind=="smart" && !is.null(obj$value_filter) && !identical(obj$value_filter,"__ALL__")) {
+  ids <- if(is.null(ids_override)) .ssv_issue_ids(df,kind,column,group,op,value) else ids_override
+  if(is.null(ids_override) && kind=="smart" && !is.null(obj$value_filter) && !identical(obj$value_filter,"__ALL__")) {
     k <- as.character(obj$value_filter)
     raw <- df[[column]][ids]
     values <- ifelse(is.na(raw),"__MISSING__",paste0("v:",as.character(raw)))
     ids <- ids[values==k]
   }
-  if(!is.null(obj$column_filters))ids <- .ssv_filtered_ids(df,ids,.ssv_parse_filters(obj$column_filters,df))
+  if(is.null(ids_override) && !is.null(obj$column_filters))ids <- .ssv_filtered_ids(df,ids,.ssv_parse_filters(obj$column_filters,df))
   if(identical(obj$scope,"selected")){
     chosen <- .clean_rows(row,nrow(df));if(any(!chosen %in% ids))stop("Selected rows no longer match this issue. Refresh the review.")
     ids <- chosen

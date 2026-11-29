@@ -1,3 +1,4 @@
+import {studioFetch as fetch} from './datasetStorage'
 import {useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import CleaningFindFix, {type IssueKind, type CustomRule} from './CleaningFindFix'
@@ -12,7 +13,7 @@ import './CleaningRedesign.css'
 type Column={name:string;type:string}
 type Profile={name?:string;column?:string;type:string;missing?:number;unique_values?:number}
 type View='overview'|'detail'|'dataset'
-type Summary={status:string;rows:number;columns:number;counts:Record<string,number>}
+type Summary={status:string;rows:number;columns:number;counts:Record<string,number>;complete?:boolean}
 const sections:{key:IssueKind;title:string;description:string}[]=[
  {key:'missing',title:'Missing Values',description:'Blank or unavailable cells'},
  {key:'duplicates',title:'Duplicate Rows',description:'Extra identical records'},
@@ -84,10 +85,23 @@ export default function CleaningWorkspace({file,original,sheet,columns,currentRo
  useEffect(()=>{
   const controller=new AbortController()
   setSummaryBusy(true);setSummary(null);setSummaryError('')
-  fetch(`/api/excel/clean/summary?${new URLSearchParams({sheet})}`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,signal:controller.signal})
-   .then(async r=>{const d=await r.json();if(!r.ok||d.status!=='ok')throw Error(d.error||'Unable to scan.');if(!controller.signal.aborted)setSummary(d)})
-   .catch(e=>{if(!controller.signal.aborted)setSummaryError(String(e.message||e))})
-   .finally(()=>{if(!controller.signal.aborted)setSummaryBusy(false)})
+  const scan=async()=>{
+   for(const stage of ['missing','duplicates','all']){
+    if(controller.signal.aborted)return
+    try{
+     const r=await fetch(`/api/excel/clean/summary?${new URLSearchParams({sheet,stage})}`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,signal:controller.signal})
+     const d=await r.json() as Summary & {error?:string}
+     if(!r.ok||d.status!=='ok')throw Error(d.error||'Unable to scan.')
+     if(controller.signal.aborted)return
+     setSummary(prev=>({...d,counts:{...prev?.counts,...d.counts}}))
+     if(d.complete||stage==='all'){setSummaryError('');return}
+    }catch(e){
+     if(controller.signal.aborted)return
+     if(stage==='all')setSummaryError(e instanceof Error?e.message:String(e))
+    }
+   }
+  }
+  void scan().finally(()=>{if(!controller.signal.aborted)setSummaryBusy(false)})
   return()=>controller.abort()
  },[file,sheet])
  const choose=(k:IssueKind)=>{setKind(k);setView('detail')}
@@ -104,10 +118,10 @@ export default function CleaningWorkspace({file,original,sheet,columns,currentRo
    <button type="button" className={view==='dataset'?'active':''} onClick={()=>setView('dataset')}>Review Changes</button>
   </nav>
   {view==='overview'&&<section className="ssv-section">
-   <div className="ssv-section-heading"><div><h3>Detected Issues</h3><p>Select a category to review its affected records, or click ? to learn about the check.</p></div><span className="ssv-tag">{summaryBusy?'Scanning…':'Counts only'}</span></div>
+   <div className="ssv-section-heading"><div><h3>Detected Issues</h3><p>Select a category to review its affected records, or click ? to learn about the check.</p></div><span className="ssv-tag">{summaryBusy?'Scanning…':summaryError?'Scan unavailable':'Counts only'}</span></div>
    {summaryError&&<div className="ssv-error" role="alert">{summaryError}</div>}
    <div className="ssv-category-grid">{sections.map((s,i)=><div key={s.key} className="ssv-category-wrap"><button type="button" className="ssv-category" disabled={busy} onClick={()=>choose(s.key)}>
-    <span className="ssv-order">{String(i+1).padStart(2,'0')}</span><span className="ssv-category-label"><strong>{s.title}</strong><small>{s.description}</small></span><b>{s.key==='custom'?rules.length:summaryBusy?'…':count(Math.max(0,(summary?.counts[s.key]??0)-reviewedCount(accepted,s.key)))}</b><span className="ssv-chevron">›</span>
+    <span className="ssv-order">{String(i+1).padStart(2,'0')}</span><span className="ssv-category-label"><strong>{s.title}</strong><small>{s.description}</small></span><b>{s.key==='custom'?rules.length:typeof summary?.counts[s.key]==='number'?count(Math.max(0,summary.counts[s.key]-reviewedCount(accepted,s.key))):summaryBusy?'…':'—'}</b><span className="ssv-chevron">›</span>
    </button><button type="button" className="ssv-help-trigger" aria-label={`Learn about ${s.title}`} aria-haspopup="dialog" title={`Learn about ${s.title}`} onClick={()=>setHelpKind(s.key)}>?</button></div>)}</div>
    <p className="ssv-hint">Counts show unresolved findings; confirmed Keep Original reviews are excluded. Reopen a review to restore its count. Counts can overlap between checks. Missing values count cells, and duplicate rows count extra copies.</p>
   </section>}

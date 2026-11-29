@@ -109,7 +109,7 @@ api <- plumber::pr_post(api, '/excel/statistics', function(req,res) {
     bytes <- jsonlite::base64_dec(.st6_require(payload$workbook,'Missing workbook.'))
     if(length(bytes)>MAX_UPLOAD_SIZE) stop('Workbook exceeds upload limit.')
     sheet <- .st6_require(payload$sheet,'Please choose a worksheet.')
-    df <- .analytics_read_workbook(list(body=bytes),sheet)
+    df <- .studio_model_read(bytes,sheet,payload$options)
     .st6_analyze(df,payload$options)
   },error=function(e){res$status<-422L;list(status='error',message=conditionMessage(e))})
 },serializer=plumber::serializer_json(auto_unbox=TRUE,na='null',digits=12))

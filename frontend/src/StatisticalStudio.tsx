@@ -1,3 +1,5 @@
+import {referenceBytes} from './datasetStorage'
+import {studioFetch as fetch} from './datasetStorage'
 import {Component,useEffect,useMemo,useRef,useState,type ErrorInfo,type ReactNode} from 'react'
 import './StatisticalStudio.css'
 import { repairReportEncoding } from './reportEncoding'
@@ -115,7 +117,7 @@ function normalizeReadiness(value:unknown):Readiness|null{
 
 async function callCategoryValues(file:File,sheet:string,column:string,signal:AbortSignal):Promise<string[]>{
   const response=await fetch(`/api/excel/values?sheet=${encodeURIComponent(sheet)}&column=${encodeURIComponent(column)}`,{
-    method:'POST',headers:{'Content-Type':'application/octet-stream'},body:await file.arrayBuffer(),signal
+    method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,signal
   })
   if(!response.ok)throw new Error('Cannot load category values.')
   const data=await response.json() as {values?:unknown}
@@ -124,7 +126,7 @@ async function callCategoryValues(file:File,sheet:string,column:string,signal:Ab
 }
 
 async function callStats(file:File,sheet:string,options:Record<string,unknown>,signal:AbortSignal):Promise<StatResult>{
-  const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
+  const bytes=await referenceBytes(file,signal);let binary='';for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
   const payload=JSON.stringify({workbook:btoa(binary),sheet,options})
   let response:Response
   try{response=await fetch('/api/excel/statistics-v2',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:payload,signal})}
@@ -141,7 +143,7 @@ async function callStats(file:File,sheet:string,options:Record<string,unknown>,s
 
 
 async function callPrediction(file:File,sheet:string,options:Record<string,unknown>,inputs:Record<string,string|number>,threshold:number,signal:AbortSignal):Promise<PredictionResult>{
-  const bytes=new Uint8Array(await file.arrayBuffer());let binary=''
+  const bytes=await referenceBytes(file,signal);let binary=''
   for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
   const payload=JSON.stringify({workbook:btoa(binary),sheet,options,inputs,threshold})
   let response:Response
@@ -232,7 +234,7 @@ function PredictionCalculator({file,sheet,outcome,method,predictors,schema,refer
 
 
 async function callReadiness(file:File,sheet:string,options:Record<string,unknown>,signal:AbortSignal):Promise<Readiness>{
-  const bytes=new Uint8Array(await file.arrayBuffer());let binary=''
+  const bytes=await referenceBytes(file,signal);let binary=''
   for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
   const payload=JSON.stringify({workbook:btoa(binary),sheet,options})
   let response:Response

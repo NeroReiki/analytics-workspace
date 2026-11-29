@@ -429,7 +429,7 @@ api <- plumber::pr_post(api,'/excel/statistics-v2',function(req,res){
     bytes<-jsonlite::base64_dec(.st6_require(payload$workbook,'Missing workbook data.'))
     if(length(bytes)>MAX_UPLOAD_SIZE)stop('Dataset exceeds upload limit.')
     sheet<-.st6_require(payload$sheet,'Please select the worksheet.')
-    frame<-.analytics_read_workbook(list(body=bytes),sheet)
+    frame<-.studio_model_read(bytes,sheet,payload$options)
     .v2_analyze(frame,payload$options)
   },error=function(e){
     res$status<-422L

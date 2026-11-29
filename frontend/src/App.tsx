@@ -1,3 +1,4 @@
+import {studioFetch as fetch} from './datasetStorage'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import './Studio.css'
@@ -20,7 +21,7 @@ type Metric = { label: string; value: string; detail?: string }
 type ColumnProfile = { name?: string; column?: string; type: string; missing?: number; missing_percent?: number; unique?: number; unique_values?: number; total_rows?: number }
 type NumericStat = { column: string; count: number; missing: number; zeros: number; mean: number | null; median: number | null; standard_deviation: number | null; minimum: number | null; maximum: number | null; q1: number | null; q3: number | null; sum: number | null }
 type CategoryFrequency = { value: string; count: number; percentage: number }
-type CategoryStat = { column: string; unique_values: number; missing: number; top_values: CategoryFrequency[] }
+type CategoryStat = { column: string; unique_values: number; missing: number; top_values: CategoryFrequency[]; frequency_paged: boolean; potential_identifier: boolean }
 type DateStat = { column: string; count: number; missing: number; earliest: string | null; latest: string | null }
 type Overview = { total_rows: number; total_columns: number; total_cells: number; missing_cells: number; duplicate_rows: number; completeness_percent: number; numeric_columns: number; categorical_columns: number; date_columns: number; logical_columns: number }
 type Analysis = { status: string; selected_sheet: string; available_sheets: string[]; overview: Overview; numerical_statistics: NumericStat[]; categorical_statistics: CategoryStat[]; date_statistics: DateStat[]; column_quality: ColumnProfile[] }
@@ -30,7 +31,7 @@ type SheetResponse = { status: string; worksheets: string[] | string; total_shee
 type Tab = 'overview' | 'statistics' | 'quality' | 'transform' | 'history' | 'statistical' | 'duplicates' | 'dashboard' | 'import'
 type DuplicatesResult = { status: string; selected_sheet: string; columns: string[]; rows: Row[]; total_rows: number; duplicate_groups: number; duplicate_rows: number; extra_duplicate_rows: number; matching_rows: number; page: number; page_size: number; total_pages: number }
 
-const MAX_FILE_BYTES = 20 * 1024 * 1024
+const MAX_FILE_BYTES = 50 * 1024 ** 3
 const PAGE_SIZES = [25, 50, 100, 500]
 const API_BASE = '/api'
 const tabLabels: { key: Tab; label: string; icon: string }[] = [
@@ -138,6 +139,7 @@ function parseAnalysis(payload: unknown): Analysis {
     numerical_statistics: normalizeArray<NumericStat>(payload.numerical_statistics),
     categorical_statistics: normalizeArray<Record<string, unknown>>(payload.categorical_statistics).filter(isObject).map(item => ({
       column: str(item.column), unique_values: Number(item.unique_values ?? 0), missing: Number(item.missing ?? 0),
+      frequency_paged: item.frequency_paged === true, potential_identifier: item.potential_identifier === true,
       top_values: normalizeArray<CategoryFrequency>(item.top_values).filter(v => isObject(v) && typeof v.value === 'string' && Number.isFinite(Number(v.count)))
         .map(v => ({ value: v.value, count: Number(v.count), percentage: Number(v.percentage ?? 0) })),
     })),
@@ -158,6 +160,61 @@ async function postWorkbook(endpoint: string, file: File, signal?: AbortSignal):
     throw new Error(message)
   }
   return payload
+}
+
+function CategoryFrequencyTable({stat,file,sheet,total}:{stat:CategoryStat;file:File|null;sheet:string;total:number}) {
+  const [rows,setRows] = useState(stat.top_values)
+  const [page,setPage] = useState(1)
+  const [size,setSize] = useState(100)
+  const [matching,setMatching] = useState(stat.unique_values)
+  const [pages,setPages] = useState(Math.max(1,Math.ceil(stat.unique_values/100)))
+  const [draft,setDraft] = useState('')
+  const [search,setSearch] = useState('')
+  const [busy,setBusy] = useState(false)
+  const [error,setError] = useState('')
+  const request = useRef<AbortController|null>(null)
+  useEffect(()=>{
+    request.current?.abort(); request.current=null
+    setRows(stat.top_values);setPage(1);setSize(100);setMatching(stat.unique_values);setPages(Math.max(1,Math.ceil(stat.unique_values/100)));setDraft('');setSearch('');setBusy(false);setError('')
+    return ()=>{request.current?.abort();request.current=null}
+  },[stat,file,sheet])
+  async function load(nextPage:number,nextSize:number,nextSearch:string) {
+    if(!file)return
+    request.current?.abort()
+    const controller=new AbortController();request.current=controller;setBusy(true);setError('')
+    try {
+      const params=new URLSearchParams({sheet,column:stat.column,page:String(nextPage),page_size:String(nextSize),search:nextSearch})
+      const result=await postWorkbook(`/studio/frequencies?${params.toString()}`,file,controller.signal)
+      if(controller.signal.aborted || request.current!==controller)return
+      if(!isObject(result)||result.status!=='ok'||!Array.isArray(result.rows)||typeof result.page!=='number'||typeof result.total_pages!=='number'||typeof result.matching_categories!=='number')throw new Error('Unexpected category frequency response.')
+      const entries=normalizeArray<CategoryFrequency>(result.rows).filter(v=>isObject(v)&&typeof v.value==='string'&&Number.isFinite(Number(v.count))).map(v=>({value:v.value,count:Number(v.count),percentage:Number(v.percentage??0)}))
+      setRows(entries);setPage(result.page);setPages(result.total_pages);setMatching(result.matching_categories);setSize(nextSize);setSearch(nextSearch)
+    } catch(e) {if(!controller.signal.aborted&&request.current===controller)setError(e instanceof Error?e.message:'Could not retrieve category frequencies.')}
+    finally{if(request.current===controller){setBusy(false);request.current=null}}
+  }
+  return <>
+    {stat.potential_identifier&&<p className="tiny-muted">Potential identifier · {num(100*stat.unique_values/Math.max(1,total-stat.missing),2)}% distinct among valid records. Column retained.</p>}
+    {stat.frequency_paged&&<>
+      <p className="tiny-muted">All {num(stat.unique_values,0)} categories counted. Browse exact frequencies below; no sampling.</p>
+      <form className="field-select" style={{maxWidth:'none',minWidth:0}} onSubmit={e=>{e.preventDefault();void load(1,size,draft)}}>
+        <label>Search categories<input type="search" value={draft} maxLength={512} onChange={e=>setDraft(e.target.value)} placeholder="Search category values…"/></label>
+        <div className="pagination" style={{marginTop:4,flexWrap:'wrap'}}><div style={{flexWrap:'wrap'}}><button type="submit" disabled={busy||!file}>Search</button><button type="button" disabled={busy||!file} onClick={()=>{setDraft('');void load(1,size,'')}}>Clear</button></div><label>Per page <select aria-label="Categories per page" value={size} disabled={busy||!file} onChange={e=>void load(1,Number(e.target.value),search)}>{[10,20,50,100].map(n=><option key={n} value={n}>{n}</option>)}</select></label></div>
+      </form>
+      {error&&<div className="error" role="alert">{error}</div>}
+      {busy&&<p className="tiny-muted" role="status">Loading category frequencies…</p>}
+    </>}
+    <div className="ss7-frequency-title"><span>Category</span><span>Frequency</span></div>
+    <div className="categorical-stats-frequency">
+      {rows.map((entry,index)=><div className="categorical-stats-entry" key={`${stat.column}-${index}`}><div className="categorical-stats-entry-text"><span title={entry.value}>{entry.value || '(empty text)'}</span><b>{num(entry.count,0)}</b></div></div>)}
+      {!rows.length&&<p className="tiny-muted">No matching categories.</p>}
+      {!stat.frequency_paged&&<><div className="categorical-stats-entry ss7-category-total"><div className="categorical-stats-entry-text"><span>Missing (NA)</span><b>{num(stat.missing,0)}</b></div></div><div className="categorical-stats-entry ss7-category-total"><div className="categorical-stats-entry-text"><span>Total</span><b>{num(total,0)}</b></div></div></>}
+    </div>
+    {stat.frequency_paged&&<>
+      <div className="pagination" style={{flexWrap:'wrap'}}><span>{num(matching,0)} matching / {num(stat.unique_values,0)} categories</span><div style={{flexWrap:'wrap'}}><button type="button" disabled={busy||!file||page<=1} onClick={()=>void load(page-1,size,search)}>Previous</button><span>Page {num(page,0)} of {num(pages,0)}</span><button type="button" disabled={busy||!file||page>=pages} onClick={()=>void load(page+1,size,search)}>Next</button></div></div>
+      <div className="categorical-stats-entry ss7-category-total"><div className="categorical-stats-entry-text"><span>Missing (NA) — entire column</span><b>{num(stat.missing,0)}</b></div></div>
+      <div className="categorical-stats-entry ss7-category-total"><div className="categorical-stats-entry-text"><span>Total — entire column</span><b>{num(total,0)}</b></div></div>
+    </>}
+  </>
 }
 
 export default function App() {
@@ -231,9 +288,9 @@ export default function App() {
     resetForNewFile()
     setFile(null); setOriginalFile(null); setOriginalRows(0); setHistory([]); setHistoryCursor(0); setAccepted([])
     if (!next) return
-    if (!/\.(xlsx|xls|xlsm|csv|tsv)$/i.test(next.name)) { setError('Choose an XLSX, XLS, XLSM, CSV or TSV file.'); return }
+    if (!/\.(xlsx|xls|xlsm|csv|tsv|parquet)$/i.test(next.name)) { setError('Choose an XLSX, XLS, XLSM, CSV, TSV or Parquet file.'); return }
     if (next.size === 0) { setError('This file is empty.'); return }
-    if (next.size > MAX_FILE_BYTES) { setError('The maximum upload size is 20 MB.'); return }
+    if (next.size > MAX_FILE_BYTES) { setError('The maximum upload size is 50 GiB.'); return }
     setFile(next); setOriginalFile(next)
     setLoadingSheets(true)
     const token = latestRequest.current
@@ -325,12 +382,9 @@ export default function App() {
 
         if (!result.workbook) throw new Error('The server did not provide a working dataset.')
         const bytes = Uint8Array.from(atob(result.workbook), ch => ch.charCodeAt(0))
-        candidate = new File([bytes], originalFile.name.replace(/\.[^.]+$/, '') + '_working.xlsx', {
-          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        candidate = new File([bytes], originalFile.name.replace(/\.[^.]+$/, '') + '_working.statref', {
+          type: 'application/octet-stream',
         })
-        if (history.slice(0, historyCursor).reduce((n, e) => n + e.file.size, 0) + candidate.size > 150 * 1024 * 1024) {
-          throw new Error('History storage limit reached. Export and reimport the working copy to continue.')
-        }
 
         const shared = {
           file: candidate,
@@ -420,13 +474,11 @@ export default function App() {
         const result = oldEntry.transform ? await requestTransformation(candidate, selectedSheet, oldEntry.transform, 'apply', controller.signal) : await requestCleaning(candidate, selectedSheet, oldEntry.request!, 'apply', controller.signal)
         if (!result.workbook || result.affected < 1) throw new Error(`Cannot safely reapply "${oldEntry.label}"; its target may have changed or disappeared. Remove dependent later actions first.`)
         const bytes = Uint8Array.from(atob(result.workbook), ch => ch.charCodeAt(0))
-        candidate = new File([bytes], originalFile.name.replace(/\.[^.]+$/, '') + '_working.xlsx', {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+        candidate = new File([bytes], originalFile.name.replace(/\.[^.]+$/, '') + '_working.statref', {type:'application/octet-stream'})
         rebuilt.push({...oldEntry, file:candidate, label:result.label, affected:result.affected,
           unit:result.unit??(result.rows_before!==result.rows_after?'rows':'cells'),
           rowsBefore:result.rows_before, rowsAfter:result.rows_after,
           changes:result.changes})
-        if (rebuilt.reduce((total, h)=>total+h.file.size, 0)>150*1024*1024)
-          throw new Error('Rebuilt history would exceed the session limit. Export your working dataset first.')
       }
       const sheetParam = `?sheet=${encodeURIComponent(selectedSheet)}`
       const [p,a] = await Promise.all([
@@ -554,8 +606,8 @@ export default function App() {
           <div className="upload-drop" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (!loadingSheets && !analyzing) void chooseFile(event.dataTransfer.files[0] ?? null) }}>
             <div className="upload-mark">⇧</div>
             <strong>{file ? file.name : 'Drop your dataset here'}</strong>
-            <span>{file ? `${num(file.size / 1024, 1)} KB · Ready to profile` : 'XLSX · XLS · XLSM · CSV · TSV · Maximum 20 MB'}</span>
-            <input ref={inputRef} id="workbook" type="file" accept=".xlsx,.xls,.xlsm,.csv,.tsv" className="visually-hidden" onChange={(event) => { void chooseFile(event.target.files?.[0] ?? null) }} />
+            <span>{file ? `${dirty ? 'Disk-backed working copy' : file.size >= 1024**3 ? `${num(file.size / 1024**3, 2)} GiB` : `${num(file.size / 1024**2, 2)} MiB`} · Ready to profile` : 'XLSX · XLS · XLSM · CSV · TSV · Parquet · Up to 50 GiB'}</span>
+            <input ref={inputRef} id="workbook" type="file" accept=".xlsx,.xls,.xlsm,.csv,.tsv,.parquet" className="visually-hidden" onChange={(event) => { void chooseFile(event.target.files?.[0] ?? null) }} />
             <button className="secondary choose-button" type="button" disabled={loadingSheets || analyzing} onClick={() => { if (inputRef.current) inputRef.current.value = ''; inputRef.current?.click() }}>{file ? 'Change workbook' : 'Browse files'}</button>
           </div>
           <div className="dataset-controls">
@@ -641,12 +693,7 @@ export default function App() {
                         <div><small>Missing N</small><strong>{num(stat.missing,0)}</strong></div>
                         <div><small>Mode</small><strong title={stat.top_values[0]?.value || 'Not available'}>{stat.top_values[0]?.value || '—'}{stat.top_values.length>1 && stat.top_values[1]?.count===stat.top_values[0]?.count ? ' (tie)' : ''}</strong></div>
                       </div>
-                      <div className="ss7-frequency-title"><span>Category</span><span>Frequency</span></div>
-                      <div className="categorical-stats-frequency">
-                        {stat.top_values.map((entry,index)=><div className="categorical-stats-entry" key={`${stat.column}-${index}`}><div className="categorical-stats-entry-text"><span title={entry.value}>{entry.value || '(empty text)'}</span><b>{num(entry.count,0)}</b></div></div>)}
-                        <div className="categorical-stats-entry ss7-category-total"><div className="categorical-stats-entry-text"><span>Missing (NA)</span><b>{num(stat.missing,0)}</b></div></div>
-                        <div className="categorical-stats-entry ss7-category-total"><div className="categorical-stats-entry-text"><span>Total</span><b>{num(analysis.overview.total_rows,0)}</b></div></div>
-                      </div>
+                      <CategoryFrequencyTable stat={stat} file={file} sheet={selectedSheet} total={analysis.overview.total_rows}/>
                     </details>)}
                   </div> : <p className="empty-state">No categorical columns were detected in this worksheet.</p>}
                 </div>

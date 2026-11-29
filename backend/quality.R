@@ -1,5 +1,5 @@
 # Read-only diagnostics. Row numbers are data-record indices, not physical Excel rows.
-.studio_quality <- function(df, method="iqr", threshold=1.5, key="", range_column="", minimum="", maximum="", target=NULL, collect_details=TRUE) {
+.studio_quality <- function(df, method="iqr", threshold=1.5, key="", range_column="", minimum="", maximum="", target=NULL, collect_details=TRUE, check_duplicate_rows=TRUE) {
   matched_rows <- integer()
   types <- c("missing", "duplicates", "outliers", "redundancy", "inconsistency", "invalid", "smart")
   counts <- setNames(integer(length(types)), types)
@@ -37,10 +37,13 @@
     }
   }
   for (j in seq_along(df)) {
-    nm <- names(df)[j]; v <- df[[j]]; txt <- trimws(as.character(v))
-    good <- !is.na(v) & !is.na(txt) & nzchar(txt)
+    nm <- names(df)[j]; v <- df[[j]]
     token <- gsub("[^a-z0-9]+", "_", tolower(nm))
     has <- function(pattern) grepl(paste0("(^|_)(",pattern,")(_|$)"),token)
+    id_name <- has("id|identifier|uuid|recordid")
+    if(id_name || is.character(v) || is.factor(v)){
+      txt <- trimws(as.character(v)); good <- !is.na(v) & !is.na(txt) & nzchar(txt)
+    }
     numeric_col <- is.numeric(v) && !inherits(v,c("Date","POSIXt"))
     change <- has("growth|change|difference|delta|net|balance|pertumbuhan|perubahan|beza|baki")
     if (numeric_col && !change && has("age|umur") && !has("group|band|kumpulan|category|kategori")) {
@@ -59,8 +62,7 @@
       suggest(nm,"Check four-digit years","Column name suggests a calendar year; other year encodings may be valid.",ii,v[ii],v,1000,9999)
     }
     # Identifier patterns do not establish that uniqueness is required.
-    id_name <- has("id|identifier|uuid|recordid")
-    id_pattern <- (is.character(v)||is.factor(v)) && sum(good)>=5L &&
+    id_pattern <- !id_name && (is.character(v)||is.factor(v)) && sum(good)>=5L &&
       mean(grepl("^[A-Za-z]{1,8}[-_]?[0-9]{2,}$",txt[good]))>=.9 &&
       length(unique(txt[good]))/sum(good)>=.8
     if (id_name || id_pattern) {
@@ -75,9 +77,12 @@
         suggest(nm,"Check mixed number and text values","Most nonblank values look numeric; text may be valid codes or entry errors.",ii,txt[ii])
       }
       if (mean(iso_like[good])>=.7 || (has("date|tarikh") && any(iso_like[good]))) {
-        parsed <- rep(NA_character_,length(txt)); candidates <- which(good & iso_like)
-        parsed[candidates] <- vapply(txt[candidates],function(z) tryCatch({d<-as.Date(z,format="%Y-%m-%d"); if(is.na(d)) NA_character_ else format(d,"%Y-%m-%d")},error=function(e) NA_character_),character(1))
-        ii <- which(good & (!iso_like | is.na(parsed) | parsed!=txt))
+        # Parse each distinct ISO candidate once, using the same R calendar parser.
+        candidates <- which(good & iso_like); values <- unique(txt[candidates])
+        parsed <- tryCatch(format(as.Date(values,format="%Y-%m-%d"),"%Y-%m-%d"),error=function(e)
+          vapply(values,function(z) tryCatch({d<-as.Date(z,format="%Y-%m-%d"); if(is.na(d)) NA_character_ else format(d,"%Y-%m-%d")},error=function(e) NA_character_),character(1)))
+        valid <- !is.na(parsed) & parsed==values
+        ii <- which(good & (!iso_like | !(txt %in% values[valid])))
         suggest(nm,"Check date format","Most values look like YYYY-MM-DD, or the column name suggests dates. Other formats may be valid.",ii,txt[ii])
       }
       if (has("email|emel")) {
@@ -86,7 +91,7 @@
       }
     }
   }
-  dup <- which(duplicated(df)); add("duplicates", "All columns", dup, rep("Repeated record",length(dup)), "Exact duplicate after first occurrence")
+  if(check_duplicate_rows) { dup <- which(duplicated(df)); add("duplicates", "All columns", dup, rep("Repeated record",length(dup)), "Exact duplicate after first occurrence") }
   if (nzchar(key)) {
     if (!key %in% names(df)) stop("Key column not found.")
     v <- df[[key]]; good <- !is.na(v) & nzchar(trimws(as.character(v)))
@@ -103,25 +108,31 @@
     if (collect_details) validation_plots[[1L]] <- plot_data(v,ii,lo,hi,NULL,range_column,"Allowed range")
   }
   for (j in seq_along(df)) {
-    nm <- names(df)[j]; v <- df[[j]]; txt <- as.character(v)
-    missing <- is.na(v) | (!is.na(txt) & !nzchar(trimws(txt)))
+    nm <- names(df)[j]; v <- df[[j]]
+    # Native numeric/logical values cannot be whitespace-only strings.
+    if((is.numeric(v) || is.logical(v)) && !inherits(v,c("Date","POSIXt"))){
+      missing <- is.na(v)
+    }else{
+      txt <- as.character(v); missing <- is.na(v) | (!is.na(txt) & !nzchar(trimws(txt)))
+    }
     ii <- which(missing); add("missing",nm,ii,rep("Missing / blank",length(ii)),"Missing or whitespace-only cell")
     good <- v[!missing]
     if (length(good) && length(unique(good))==1L) add("redundancy",nm,NA_integer_,"Constant column","One distinct nonmissing value; review usefulness")
     if (!length(good)) add("redundancy",nm,NA_integer_,"Empty column","No nonmissing values")
     if (j>1L) for (k in seq_len(j-1L)) if (identical(v,df[[k]])) {add("redundancy",nm,NA_integer_,names(df)[k],"Identical to this earlier column"); break}
     if (is.character(v) || is.factor(v)) {
-      norm <- tolower(trimws(txt)); variants <- split(txt[!missing],norm[!missing]); ambiguous <- names(variants)[vapply(variants,function(x) length(unique(x))>1L,logical(1))]; ii <- which(!missing & norm %in% ambiguous)
+      distinct <- unique(txt[!missing]); nd <- tolower(trimws(distinct)); ambiguous <- unique(nd[duplicated(nd)])
+      ii <- if(length(ambiguous)) which(!missing & tolower(trimws(txt)) %in% ambiguous) else integer()
       add("inconsistency",nm,ii,txt[ii],"Case / outer-space variants of the same text")
     }
     if (is.numeric(v) && !inherits(v,c("Date","POSIXt"))) {
       ii <- which(!is.na(v) & !is.finite(v)); add("invalid",nm,ii,v[ii],"Non-finite numeric value")
       x <- v[is.finite(v)]
-      if (length(x)>=4L && length(unique(x))>1L) {
+      if (length(x)>=4L && min(x)!=max(x)) {
         if (method=="iqr") {
           q <- quantile(x,c(.25,.75),names=FALSE); spread <- diff(q)
           if(spread<=0) next
-          lo <- q[1]-threshold*spread; hi <- q[2]+threshold*spread; center <- median(x)
+          lo <- q[1]-threshold*spread; hi <- q[2]+threshold*spread; center <- if(collect_details) median(x) else NULL
         } else {
           sdx <- sd(x); if(!is.finite(sdx)||sdx<=0) next
           center <- mean(x); lo <- center-threshold*sdx; hi <- center+threshold*sdx

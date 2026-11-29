@@ -367,8 +367,8 @@ api <- plumber::pr_post(api, '/excel/classification-v1', function(req,res){
     if(length(body)>40*1024^2)stop('Request exceeds 40 MB; large files need a future streaming upload workflow.')
     payload<-jsonlite::fromJSON(rawToChar(body),simplifyVector=FALSE)
     bytes<-jsonlite::base64_dec(.st6_require(payload$workbook,'Missing workbook.'))
-    if(length(bytes)>MAX_UPLOAD_SIZE)stop('Dataset exceeds the 20 MB upload limit. This build does not yet support streaming or database-backed processing.')
-    frame<-.analytics_read_workbook(list(body=bytes),.st6_require(payload$sheet,'Choose a worksheet.'))
+    if(length(bytes)>MAX_UPLOAD_SIZE)stop('Invalid legacy upload; reimport through the dataset selector.')
+    frame<-.studio_model_read(bytes,.st6_require(payload$sheet,'Choose a worksheet.'),payload$options)
     .clf_eval(frame,payload$options)
   },error=function(e){res$status<-422L;list(status='error',message=substr(conditionMessage(e),1,800))})
 },parsers='octet',serializer=plumber::serializer_json(auto_unbox=TRUE,na='null',digits=12))
@@ -472,7 +472,7 @@ api <- plumber::pr_post(api,'/excel/classification-workflow-v1',function(req,res
     payload <- jsonlite::fromJSON(rawToChar(body),simplifyVector=FALSE)
     bytes <- jsonlite::base64_dec(.st6_require(payload$workbook,'Missing workbook.'))
     if(length(bytes)>MAX_UPLOAD_SIZE)stop('Original dataset exceeds the upload limit.')
-    fr <- .analytics_read_workbook(list(body=bytes),.st6_require(payload$sheet,'Choose original worksheet.'))
+    fr <- .studio_model_read(bytes,.st6_require(payload$sheet,'Choose original worksheet.'),payload$options)
     action <- as.character(payload$action %||% '')
     newrows <- NULL
     if(action=='predict'){

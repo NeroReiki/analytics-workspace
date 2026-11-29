@@ -1,3 +1,4 @@
+import {studioFetch as fetch} from './datasetStorage'
 import { useEffect, useState } from 'react'
 import type { CleanRequest } from './CleaningStudio'
 import type { TransformRequest } from './TransformationStudio'
@@ -43,7 +44,7 @@ export default function CleaningHistory({file,original,sheet,history,cursor,busy
   async function reset(){if(!window.confirm('Reset to the original dataset and clear the entire undo/redo history?'))return;setError('');setNavigating(true);try{await onReset()}catch(e){setError(e instanceof Error?e.message:'Reset failed.')}finally{setNavigating(false)}}
   async function exportData(format:'xlsx'|'csv'){
     if(format==='csv'&&!window.confirm('CSV stores raw values without Excel data types. When opened in a spreadsheet, text beginning with formula characters may be interpreted as formulas. Import as text where necessary. Continue?'))return
-    setExporting(true);setError('');try{const d=await api(file,'export',{sheet,format});if(typeof d.content!=='string')throw new Error('Missing export content.');const bytes=Uint8Array.from(atob(d.content),ch=>ch.charCodeAt(0));download(new Blob([bytes],{type:format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv;charset=utf-8'}),`${stem}_cleaned.${format}`)}catch(e){setError(e instanceof Error?e.message:'Export failed.')}finally{setExporting(false)}
+    setExporting(true);setError('');try{const d=await api(file,'export',{sheet,format});if(typeof d.download_id==='string' && /^[a-f0-9]{32}$/.test(d.download_id)){const a=document.createElement('a');a.href=`/api/studio/download/${d.download_id}?name=${encodeURIComponent(`${stem}_cleaned.csv`)}`;document.body.appendChild(a);a.click();a.remove();return}if(typeof d.content!=='string')throw new Error('Missing export content.');const bytes=Uint8Array.from(atob(d.content),ch=>ch.charCodeAt(0));download(new Blob([bytes],{type:format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv;charset=utf-8'}),`${stem}_cleaned.${format}`)}catch(e){setError(e instanceof Error?e.message:'Export failed.')}finally{setExporting(false)}
   }
   function exportHistory(){
     const rows:unknown[][]=[['Step','Status','Applied at (UTC)','Action','Column','Affected','Unit','Records before','Records after','Replacement method','Request details (JSON)','Sample changes (JSON, first 20)']]

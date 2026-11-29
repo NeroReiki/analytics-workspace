@@ -1,3 +1,4 @@
+import {studioFetch as fetch} from './datasetStorage'
 import {useEffect,useRef,useState,type KeyboardEvent} from 'react'
 
 type Point={row:number;value:number;flagged:boolean}
@@ -63,7 +64,7 @@ export default function CleaningCharts({data,title,onPick,file,sheet,column}:{da
  const detailsRef=useRef<HTMLDivElement>(null)
  useEffect(()=>{if(!open||!column)return;const abort=new AbortController();setLoading(true);setError('');setResult(null);const query=new URLSearchParams({sheet,view:'chart',kind:'outliers',column,filter_value:String(binCount),group:selectedBin==null?'':String(selectedBin),focus:selectedRow==null?'':String(selectedRow),page:String(page)});fetch(`/api/excel/clean/ui?${query}`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,signal:abort.signal}).then(async r=>{const d=await r.json() as ChartResponse;if(!r.ok||d.status!=='ok')throw Error(d.error||'Unable to load visualization.');if(!abort.signal.aborted)setResult(d)}).catch(e=>{if(!abort.signal.aborted)setError(String(e.message||e))}).finally(()=>{if(!abort.signal.aborted)setLoading(false)});return()=>abort.abort()},[open,column,file,sheet,binCount,selectedBin,selectedRow,page])
  useEffect(()=>{if(result&&(selectedBin!==null||selectedRow!==null)){const frame=requestAnimationFrame(()=>detailsRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'}));return()=>cancelAnimationFrame(frame)}},[result,selectedBin,selectedRow])
- useEffect(()=>{if(!expanded)return;const listener=(e:KeyboardEvent)=>{if(e.key==='Escape')setExpanded(false)};window.addEventListener('keydown',listener);return()=>window.removeEventListener('keydown',listener)},[expanded])
+ useEffect(()=>{if(!expanded)return;const listener=(e:WindowEventMap['keydown'])=>{if(e.key==='Escape')setExpanded(false)};window.addEventListener('keydown',listener);return()=>window.removeEventListener('keydown',listener)},[expanded])
  const clear=()=>{setSelectedBin(null);setSelectedRow(null);setPage(1)}
  const chooseBin=(n:number)=>{setSelectedBin(n);setSelectedRow(null);setPage(1)}
  const chooseRow=(n:number)=>{setSelectedRow(n);setSelectedBin(null);setPage(1)}

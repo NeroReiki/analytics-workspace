@@ -1,3 +1,4 @@
+import {referenceBytes} from './datasetStorage'
 import { repairReportEncoding } from './reportEncoding'
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import './ClassificationStudio.css'
@@ -41,7 +42,7 @@ function HelpDisclosure({item}:{item:HelpItem}){
   return <details className="sr12-help"><summary aria-label={`Explain ${item.title}`} title={`Explain ${item.title}`}><span aria-hidden="true">ⓘ</span> What does this mean?</summary><div className="sr12-help-content"><p>{item.description}</p>{item.guidance&&<p><strong>How to use it:</strong> {item.guidance}</p>}</div></details>
 }
 async function runClassification(file:File,sheet:string,options:Record<string,unknown>,signal:AbortSignal):Promise<Response>{
-  const bytes=new Uint8Array(await file.arrayBuffer());let binary=''
+  const bytes=await referenceBytes(file,signal);let binary=''
   for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
   const response=await fetch('/api/excel/classification-v1',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:JSON.stringify({workbook:btoa(binary),sheet,options}),signal})
   const raw=await response.text();let json:Record<string,unknown>
@@ -60,7 +61,7 @@ function downloadCsv(filename:string,rows:(string|number|null|undefined)[][]){
   setTimeout(()=>URL.revokeObjectURL(url),2000)
 }
 async function runWorkflow(file:File,sheet:string,options:Record<string,unknown>,action:'compare'|'predict',signal:AbortSignal,extras:Record<string,unknown>={}){
-  const bytes=new Uint8Array(await file.arrayBuffer());let binary=''
+  const bytes=await referenceBytes(file,signal);let binary=''
   for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
   const response=await fetch('/api/excel/classification-workflow-v1',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:JSON.stringify({workbook:btoa(binary),sheet,options,action,...extras}),signal})
   const body=await response.text();let json:Record<string,unknown>

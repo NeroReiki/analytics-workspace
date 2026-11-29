@@ -131,12 +131,7 @@ api <- plumber::pr_post(api,'/excel/transform',function(req,res){
     }
     result<-.tr_transform(df,payload$options,other)
     if(payload$stage=='preview')return(result$report)
-    path<-tempfile(fileext='.xlsx');on.exit(unlink(path),add=TRUE)
-    writexl::write_xlsx(setNames(list(result$data),as.character(payload$sheet)),path)
-    size<-file.info(path)$size;if(is.na(size)||size>MAX_UPLOAD_SIZE)stop('Output exceeds upload limit.')
-    check<-as.data.frame(.studio_read(path,sheet=as.character(payload$sheet),.name_repair='unique'),check.names=FALSE)
-    .clean_verify(result$data,check)
-    result$report$workbook<-jsonlite::base64_enc(readBin(path,'raw',n=as.integer(size)))
+    result$report$workbook <- .studio_revision(result$data,as.character(payload$sheet))
     result$report
   },error=function(e){res$status<-422L;list(status='error',error=conditionMessage(e))})
 },parsers='octet',serializer=plumber::serializer_json(auto_unbox=TRUE,na='null',digits=15))

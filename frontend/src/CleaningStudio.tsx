@@ -1,3 +1,4 @@
+import {studioFetch as fetch} from './datasetStorage'
 import { useEffect, useRef, useState } from 'react'
 import './CleaningStudio.css'
 import RowPicker, { type AffectedScope } from './RowPicker'
