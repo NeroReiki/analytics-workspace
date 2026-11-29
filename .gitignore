@@ -58,3 +58,26 @@ StatStudio_Source_Audit.zip
 .RData
 .Ruserdata
 
+# DuckDB storage
+/Data/statstudio/
+*.duckdb
+*.duckdb.wal
+
+# Dependencies and build files
+node_modules/
+dist/
+
+# Upgrade backups
+backup-*/
+statstudio_backups/
+Backups/
+
+# Temporary files
+*.log
+duckdb_install_log.txt
+.Rhistory
+.RData
+.Rproj.user/
+
+# Synthetic test datasets
+StatStudio_Dummy_*.csv
